@@ -200,14 +200,14 @@ pre {
 
 .mystery-layout {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
 }
 
 @media (max-width: 920px) {
   .mystery-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .topbar-meta {
     align-items: flex-start;
@@ -221,6 +221,7 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .case-item {
@@ -270,6 +271,8 @@ pre {
   border-radius: 12px;
   background: var(--bg-elevated);
   padding: 1.35rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-header {
@@ -290,7 +293,7 @@ pre {
 
 .ci-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 0.75rem;
   margin: 1rem 0;
 }
@@ -300,6 +303,8 @@ pre {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-code);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ci-box-label {
@@ -321,6 +326,7 @@ pre {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-code);
+  max-width: 100%;
   overflow-x: auto;
   font-size: 0.82rem;
   line-height: 1.5;
@@ -358,13 +364,13 @@ pre {
   gap: 0.3rem;
   font-size: 0.84rem;
   color: var(--text-muted);
-  min-width: 210px;
+  min-width: min(100%, 210px);
   flex: 1;
 }
 
 .telemetry-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
   gap: 0.65rem;
 }
 
@@ -438,7 +444,7 @@ pre {
 
 .deduction-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 0.9rem;
   margin-bottom: 0.9rem;
 }
@@ -447,6 +453,7 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  min-width: 0;
 }
 
 .field-group label {
@@ -458,6 +465,9 @@ pre {
 .select-input,
 .text-input,
 .textarea-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 0.58rem 0.75rem;
   border-radius: 7px;
   border: 1px solid var(--border-strong);
@@ -535,7 +545,10 @@ pre {
 }
 
 .table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .score-table {
@@ -570,9 +583,42 @@ pre {
   color: var(--text);
 }
 
+@media (max-width: 680px) {
+  .app-shell {
+    padding: 1.15rem 0.85rem 3rem;
+  }
+  .panel {
+    padding: 1rem;
+  }
+  .score-table,
+  .score-table thead,
+  .score-table tbody,
+  .score-table tr,
+  .score-table td {
+    display: block;
+    width: 100%;
+  }
+  .score-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .score-table tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .score-table td {
+    padding: 0.28rem 0;
+    border-bottom: none;
+    overflow-wrap: anywhere;
+  }
+}
+
 .two-col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 1.1rem;
 }
 
