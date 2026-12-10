@@ -150,14 +150,14 @@ export function App() {
           </div>
           <div className="pill-row">
             <a
+              className="btn btn-primary"
               href="https://github.com/zuhalsicim/when-tests-pass"
               target="_blank"
               rel="noreferrer"
-              style={{ fontSize: "0.82rem" }}
+              style={{ padding: "0.28rem 0.72rem", fontSize: "0.8rem", textDecoration: "none" }}
             >
-              GitHub Repository
+              Source &amp; Star on GitHub
             </a>
-            <span style={{ color: "var(--text-dim)" }}>|</span>
             <a
               href="https://zuhalsicimkaradavut.com"
               target="_blank"
@@ -269,7 +269,14 @@ export function App() {
           >
             Zuhal Karadavut
           </a>{" "}
-          (safe Rust + WebAssembly + Python 3.12 CLI)
+          |{" "}
+          <a
+            href="https://github.com/zuhalsicim/when-tests-pass"
+            target="_blank"
+            rel="noreferrer"
+          >
+            github.com/zuhalsicim/when-tests-pass
+          </a>
         </div>
         <div>
           <button
