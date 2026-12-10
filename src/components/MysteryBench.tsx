@@ -680,6 +680,13 @@ export function MysteryBench({
           </div>
           <div className="btn-row">
             <span className="badge badge-green">{activeCase.ciStatusLabel}</span>
+            <a
+              className="btn"
+              href={`./cases/${activeCase.id}/`}
+              style={{ padding: "0.28rem 0.65rem", fontSize: "0.76rem", textDecoration: "none" }}
+            >
+              Case Write-Up
+            </a>
             <button
               type="button"
               className="btn"

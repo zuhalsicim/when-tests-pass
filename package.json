@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "vite",
     "wasm": "node scripts/build-wasm.mjs",
-    "build": "node scripts/build-wasm.mjs && vite build",
+    "build": "node scripts/build-wasm.mjs && vite build && node scripts/prerender-seo.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "lint": "eslint . --max-warnings 0",
