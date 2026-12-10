@@ -1,0 +1,43 @@
+{
+  "name": "when-tests-pass",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interactive invariant deduction mysteries, WASM-powered numerical/SQL/RLS diagnostic probers, and multi-domain soundness scorecard.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "npm@11.21.3",
+  "scripts": {
+    "dev": "vite",
+    "wasm": "node scripts/build-wasm.mjs",
+    "build": "node scripts/build-wasm.mjs && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "canon": "node scripts/verify-canon.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/node": "^24.12.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^17.0.0",
+    "jsdom": "^31.0.0",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.72.0",
+    "vite": "^8.3.0",
+    "vitest": "^5.1.1"
+  }
+}

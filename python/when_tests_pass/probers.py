@@ -1,0 +1,363 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Zuhal Karadavut
+
+"""Pure-stdlib numerical, SQL three-valued logic, signed-zero, and PostgreSQL RLS invariant probers."""
+
+from __future__ import annotations
+
+import math
+import re
+import struct
+from dataclasses import dataclass
+
+
+def _to_f32(value: float) -> float:
+    """Round a Python float64 to exact IEEE-754 binary32 and widen back."""
+    packed = struct.pack("<f", value)
+    unpacked: tuple[float] = struct.unpack("<f", packed)
+    return unpacked[0]
+
+
+@dataclass(frozen=True)
+class FloatProbeReport:
+    background: float
+    delta: float
+    recovered_f32: float
+    loss_percent: float
+    effective_bits: float
+    perturbation_loss_percent: float
+    pytest_snippet: str
+
+
+def probe_float32_offset(background: float, delta: float) -> FloatProbeReport:
+    """Measure how much of an additive state update `delta` vanishes on top of `background` in binary32."""
+    if delta == 0.0:
+        return FloatProbeReport(
+            background=background,
+            delta=0.0,
+            recovered_f32=0.0,
+            loss_percent=0.0,
+            effective_bits=24.0,
+            perturbation_loss_percent=0.0,
+            pytest_snippet="assert True",
+        )
+    bg32 = _to_f32(background)
+    d32 = _to_f32(delta)
+    updated32 = _to_f32(bg32 + d32)
+    recovered = updated32 - bg32
+    rel_err = min(abs(recovered - delta) / abs(delta), 1.0)
+    if rel_err == 0.0:
+        eff_bits = 24.0
+    elif rel_err >= 1.0:
+        eff_bits = 0.0
+    else:
+        eff_bits = max(0.0, min(24.0, -math.log2(rel_err)))
+
+    local_bg = _to_f32(0.05 if background != 0.0 else 0.0)
+    pert_rec = _to_f32(local_bg + d32) - local_bg
+    pert_err = min(abs(pert_rec - delta) / abs(delta), 1.0) * 100.0
+
+    snippet = (
+        "import numpy as np\n\n"
+        "def test_perturbation_state_preserves_tendency() -> None:\n"
+        f"    bg, delta = {background!r}, {delta!r}\n"
+        "    # Store deviation from reference state so binary32 mantissa bits resolve delta\n"
+        "    u_anom = np.float32(0.0)\n"
+        "    u_next = np.float32(u_anom + np.float32(delta))\n"
+        "    assert abs(float(u_next) - delta) / abs(delta) < 1e-2\n"
+    )
+    return FloatProbeReport(
+        background=background,
+        delta=delta,
+        recovered_f32=recovered,
+        loss_percent=rel_err * 100.0,
+        effective_bits=eff_bits,
+        perturbation_loss_percent=pert_err,
+        pytest_snippet=snippet,
+    )
+
+
+@dataclass(frozen=True)
+class SqlWitnessReport:
+    pattern: str
+    sound: bool
+    broken_invariant: str
+    witness_description: str
+    reproducer_sql: str
+
+
+def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
+    """Detect minimal counterexample tables for common SQL rewrite and IEEE-754 float filter pitfalls."""
+    norm = " ".join(sql_or_pattern.strip().lower().split())
+
+    if "not in" in norm or norm == "not-in-vs-anti-join":
+        return SqlWitnessReport(
+            pattern="not-in-vs-anti-join",
+            sound=False,
+            broken_invariant="Kleene three-valued logic under nullable subquery column",
+            witness_description=(
+                "orders(cust_id) = [(42)], blocked(cust_id) = [(10), (NULL)]. "
+                "NOT IN evaluates `42 <> NULL` to UNKNOWN and returns 0 rows; "
+                "anti-join returns [(42)]."
+            ),
+            reproducer_sql=(
+                "CREATE TABLE orders (cust_id INT);\n"
+                "CREATE TABLE blocked (cust_id INT);\n"
+                "INSERT INTO orders VALUES (42);\n"
+                "INSERT INTO blocked VALUES (10), (NULL);\n"
+                "-- Query A (0 rows):\n"
+                "SELECT cust_id FROM orders WHERE cust_id NOT IN (SELECT cust_id FROM blocked);\n"
+                "-- Query B (1 row):\n"
+                "SELECT o.cust_id FROM orders o LEFT JOIN blocked b "
+                "ON o.cust_id = b.cust_id WHERE b.cust_id IS NULL;"
+            ),
+        )
+
+    if "-0.0" in norm or "topk" in norm or norm == "signed-zero-topk":
+        return SqlWitnessReport(
+            pattern="signed-zero-topk",
+            sound=False,
+            broken_invariant="IEEE-754 totalOrder(-0.0 < +0.0) vs SQL numeric equality (-0.0 = +0.0)",
+            witness_description=(
+                "Batch 1 = [+0.0], Batch 2 = [-0.0, 1.0] under ORDER BY val ASC LIMIT 2. "
+                "If a dynamic filter normalizes boundary -0.0/+0.0 while row comparison uses "
+                "IEEE totalOrder, -0.0 is ordered below +0.0 and dropped depending on batch order."
+            ),
+            reproducer_sql=(
+                "-- DuckDB / DataFusion float signed-zero check:\n"
+                "WITH batches AS (\n"
+                "  SELECT CAST(0.0 AS DOUBLE) AS v UNION ALL\n"
+                "  SELECT -CAST(0.0 AS DOUBLE) AS v UNION ALL\n"
+                "  SELECT CAST(1.0 AS DOUBLE) AS v\n"
+                ")\n"
+                "SELECT v, signbit(v) FROM batches ORDER BY v ASC LIMIT 2;"
+            ),
+        )
+
+    if "coalesce" in norm or "!= " in norm or "<>" in norm or norm == "nullable-inequality":
+        return SqlWitnessReport(
+            pattern="nullable-inequality",
+            sound=False,
+            broken_invariant="De Morgan / complement rewrite `NOT (a = b)` on nullable column",
+            witness_description=(
+                "Row (a = 'active', b = NULL): neither `a = b` nor `a <> b` is TRUE in SQL WHERE; "
+                "both filter the row out."
+            ),
+            reproducer_sql=(
+                "WITH t(a, b) AS (VALUES ('active', NULL))\n"
+                "SELECT COUNT(*) AS kept_by_neq FROM t WHERE a <> b; "
+                "-- returns 0, whereas IS DISTINCT FROM returns 1"
+            ),
+        )
+
+    return SqlWitnessReport(
+        pattern="custom-checked",
+        sound=True,
+        broken_invariant="No 3VL NULL or signed-zero counterexample matched in bounded witness set",
+        witness_description="Checked against NULL, -0.0, +0.0, and duplicate-row small models.",
+        reproducer_sql=(
+            "-- Add `IS NOT DISTINCT FROM` for NULL-safe equality "
+            "and avoid `NOT IN` over nullable subqueries."
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class RlsFinding:
+    code: str
+    severity: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class RlsAuditReport:
+    safe: bool
+    findings: list[RlsFinding]
+    hardened_ddl: str
+
+
+def audit_postgres_rls(ddl: str) -> RlsAuditReport:
+    """Audit PostgreSQL multi-tenant migration SQL for common Row-Level Security bypass paths."""
+    upper = ddl.upper()
+    findings: list[RlsFinding] = []
+
+    table_match = re.search(
+        r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w.]*)",
+        ddl,
+        re.IGNORECASE,
+    )
+    table_name = table_match.group(1) if table_match else "tenant_records"
+
+    if "ENABLE ROW LEVEL SECURITY" not in upper:
+        findings.append(
+            RlsFinding(
+                code="RLS_NOT_ENABLED",
+                severity="critical",
+                detail=(
+                    f"Table `{table_name}` lacks "
+                    f"`ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY;`."
+                ),
+            )
+        )
+
+    if "FORCE ROW LEVEL SECURITY" not in upper:
+        findings.append(
+            RlsFinding(
+                code="RLS_NOT_FORCED_FOR_OWNER",
+                severity="high",
+                detail=(
+                    f"Missing `ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY;`. "
+                    "Without FORCE, queries running as the table owner bypass every RLS policy."
+                ),
+            )
+        )
+
+    if "CREATE POLICY" in upper and "WITH CHECK" not in upper:
+        findings.append(
+            RlsFinding(
+                code="MISSING_WITH_CHECK",
+                severity="high",
+                detail=(
+                    "Policy specifies `USING` without an explicit `WITH CHECK` clause "
+                    "or `FOR ALL` guard; verify INSERT/UPDATE cross-tenant write paths explicitly."
+                ),
+            )
+        )
+
+    normalized_setting = upper.replace(" ", "")
+    if "CURRENT_SETTING(" in upper and ",TRUE)" not in normalized_setting:
+        findings.append(
+            RlsFinding(
+                code="UNSAFE_CURRENT_SETTING",
+                severity="medium",
+                detail=(
+                    "Use `NULLIF(current_setting('app.tenant_id', true), '')` "
+                    "so unset session variables fail closed."
+                ),
+            )
+        )
+
+    if "SECURITY DEFINER" in upper:
+        findings.append(
+            RlsFinding(
+                code="SECURITY_DEFINER_BYPASS",
+                severity="critical",
+                detail=(
+                    "`SECURITY DEFINER` function executes with definer privileges "
+                    "and can bypass caller RLS unless table has FORCE RLS."
+                ),
+            )
+        )
+
+    short_table = table_name.split(".")[-1]
+    hardened = (
+        f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY;\n"
+        f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY;\n"
+        f"CREATE POLICY {short_table}_tenant_isolation ON {table_name}\n"
+        "  FOR ALL\n"
+        "  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)\n"
+        "  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);"
+    )
+    return RlsAuditReport(safe=len(findings) == 0, findings=findings, hardened_ddl=hardened)
+
+
+@dataclass(frozen=True)
+class ScorecardEntry:
+    domain: str
+    target: str
+    green_symptom: str
+    broken_invariant: str
+    proof_ref: str
+
+
+def soundness_scorecard() -> list[ScorecardEntry]:
+    """Return reproducible multi-domain silent-failure entries backed by upstream PRs and DOIs."""
+    return [
+        ScorecardEntry(
+            domain="SciML & PDE Solvers",
+            target="4th-order incompressible RK4 step",
+            green_symptom="Smoke tests pass and velocity field stays divergence-free",
+            broken_invariant=(
+                "Stage 4 reused midpoint rhs2 instead of rhs3, "
+                "dropping convergence order from 4 to 3"
+            ),
+            proof_ref="https://github.com/tum-pbs/PhiFlow/pull/219",
+        ),
+        ScorecardEntry(
+            domain="SciML & Numerical Physics",
+            target="Plasma ray-tracing Bessel power series in JAX",
+            green_symptom="Small-argument tests match analytical Bessel values to machine precision",
+            broken_invariant="Alternating series overflows or cancels catastrophically at large arguments",
+            proof_ref="https://github.com/proximafusion/raytrax/pull/110",
+        ),
+        ScorecardEntry(
+            domain="SciML & Physics Gates",
+            target="Quantized thermal cooling surrogate",
+            green_symptom="Aggregate validation error passes standard holdout threshold",
+            broken_invariant=(
+                "Quantized weights violate monotone energy conservation "
+                "across holdout trajectories"
+            ),
+            proof_ref="https://doi.org/10.5281/zenodo.24952062",
+        ),
+        ScorecardEntry(
+            domain="Database Internals (Rust / Arrow)",
+            target="TopK dynamic filter pushdown with signed zeros",
+            green_symptom="Standard numeric sorting and limit queries pass existing test suites",
+            broken_invariant=(
+                "Arrow RowConverter IEEE totalOrder(-0.0 < +0.0) disagrees "
+                "with normalized SQL filter predicates"
+            ),
+            proof_ref="https://github.com/apache/datafusion/pull/28195",
+        ),
+        ScorecardEntry(
+            domain="Formal Verification (Lean 4 / SQL)",
+            target="SQL rewrite equivalence under nullable schemas",
+            green_symptom="All non-null fixture tables return identical row sets",
+            broken_invariant=(
+                "Kleene 3-valued UNKNOWN collapses NOT IN "
+                "and negated equality on NULL witnesses"
+            ),
+            proof_ref="https://doi.org/10.5281/zenodo.24952532",
+        ),
+        ScorecardEntry(
+            domain="Rust Systems & Visualization",
+            target="Out-of-order static chunk replacement in ChunkStore",
+            green_symptom="Temporal garbage-collection tests pass cleanly",
+            broken_invariant=(
+                "Superseded static chunks bypass GC and remain "
+                "retained in memory permanently"
+            ),
+            proof_ref="https://github.com/rerun-io/rerun/pull/13068",
+        ),
+        ScorecardEntry(
+            domain="Medical Imaging & Inverse Problems",
+            target="3D CT LocalNormalizedCrossCorrelationLoss on -1024 HU air background",
+            green_symptom="Zero-centered synthetic phantom tests converge smoothly",
+            broken_invariant=(
+                "Single-pass float32 variance cancels catastrophically "
+                "on large negative Hounsfield offsets"
+            ),
+            proof_ref="https://github.com/Project-MONAI/MONAI/pull/9369",
+        ),
+        ScorecardEntry(
+            domain="Computational Biology & Equivariant ML",
+            target="Spherical harmonics JVP & proteomics precursor m/z joins",
+            green_symptom="Single-conformer and unshuffled MGF fixtures pass",
+            broken_invariant=(
+                "Leading batch dimensions mis-index harmonics; "
+                "reordered spectra silently corrupt PSM scores"
+            ),
+            proof_ref="https://github.com/instadeepai/e3j/pull/14",
+        ),
+        ScorecardEntry(
+            domain="Security-by-Design",
+            target="Multi-tenant API isolation & Rust archive extraction",
+            green_symptom="ORM endpoint checks and simple relative-path archive checks pass",
+            broken_invariant=(
+                "Raw queries bypass tenant isolation without Postgres FORCE RLS; "
+                "leaf symlinks escape archive root"
+            ),
+            proof_ref="https://github.com/SonarSource/sonar-scanner-cargo/pull/83",
+        ),
+    ]

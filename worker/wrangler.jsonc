@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "when-tests-pass-inbox",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "ALLOWED_ORIGIN": "https://zuhalsicimkaradavut.com",
+    "SENDER_ADDRESS": "honeypot@zuhalsicimkaradavut.com",
+    "RECIPIENT_ADDRESS": "sicimzuhal@gmail.com"
+  },
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "destination_address": "sicimzuhal@gmail.com"
+    }
+  ]
+}

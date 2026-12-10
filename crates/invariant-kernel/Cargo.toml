@@ -1,0 +1,13 @@
+[package]
+name = "invariant-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Zero-unsafe numerical, Kleene 3VL, signed-zero, and Frechet-bound invariant probers compiled to native and WebAssembly."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true

@@ -1,0 +1,84 @@
+# When Tests Pass
+
+**Interactive invariant-deduction mysteries, a Rust-to-WebAssembly diagnostic prober, and a reproducible soundness scorecard for bugs that slip past green CI.**
+
+Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)**
+
+---
+
+## Why This Exists
+
+Unit tests check points. Production breaks on invariants:
+
+- A four-stage Runge-Kutta fluid step stays divergence-free and passes fixed-$\Delta t$ smoke checks while Stage 4 silently evaluates `rhs2` instead of `rhs3`, dropping convergence from fourth order to third ([`tum-pbs/PhiFlow#219`](https://github.com/tum-pbs/PhiFlow/pull/219)).
+- Storing absolute Kelvin (`288.15 K`) in `float32` drops `100%` of a `1e-5 K` microphysical tendency while snapshot relative $L_2$ error stays below `0.001%`, and an `int8` thermal surrogate passes standard holdout thresholds while violating monotone energy conservation ([DOI `10.5281/zenodo.24952062`](https://doi.org/10.5281/zenodo.24952062)).
+- A columnar `TopK` operator orders `-0.0 < +0.0` via IEEE-754 `totalOrder` while a pushed-down SQL dynamic filter normalizes zero boundaries, dropping valid rows depending on `RecordBatch` arrival order ([`apache/datafusion#28195`](https://github.com/apache/datafusion/pull/28195)).
+- Rewriting `WHERE x NOT IN (SELECT ...)` into a `LEFT JOIN ... WHERE b.x IS NULL` anti-join passes every non-null benchmark table and diverges the moment a single `NULL` enters the subquery ([DOI `10.5281/zenodo.24952532`](https://doi.org/10.5281/zenodo.24952532)).
+- A 3D CT deformable registration loss (`LocalNormalizedCrossCorrelationLoss`) passes zero-centered synthetic phantom checks while single-pass `float32` `E[X^2] - E[X]^2` variance cancels catastrophically on `-1024 HU` air regions ([`Project-MONAI/MONAI#9369`](https://github.com/Project-MONAI/MONAI/pull/9369)).
+- Enabling PostgreSQL Row-Level Security without `FORCE ROW LEVEL SECURITY` passes endpoint ORM tests while exposing every tenant's rows on table-owner connections.
+
+`when-tests-pass` packages eight real investigations into:
+
+1. **Interactive Deduction Mysteries (Web UI):** Manipulate step sizes, background offsets, `RecordBatch` permutations, nullable witnesses, `ChunkStore` static replacements, Hounsfield windows, conformer batch shapes, and PostgreSQL connection roles, then deduce both the broken invariant and the concrete failure mechanism.
+2. **Live WASM Diagnostic Bench:** Paste your own `float32` state offsets, Frechet-Hoeffding marginal bounds, SQL rewrites, or PostgreSQL multi-tenant DDL migrations directly in the browser (backed by a compiled `2.8 KB` Rust WebAssembly kernel with `#[forbid(unsafe_code)]` on its core arithmetic and logic module).
+3. **Zero-Dependency Python 3.12+ CLI (`when_tests_pass`):** Run the same counterexample probers in CI or from your terminal with zero third-party runtime packages.
+
+---
+
+## Quick Start
+
+### 1. Run the Python CLI (Zero Runtime Dependencies)
+
+```bash
+# Print the multi-domain silent-failure soundness scorecard
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass scorecard
+
+# Measure binary32 tendency loss on an offset state (exits non-zero when >= 50% of update vanishes)
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-float --background 288.15 --delta 1e-5
+
+# Construct a minimal SQL Kleene 3VL or signed-zero witness table
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-sql --query "SELECT id FROM orders WHERE id NOT IN (SELECT id FROM blocked)"
+
+# Audit a PostgreSQL multi-tenant migration for missing FORCE RLS or WITH CHECK guards
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass audit-rls --file path/to/migration.sql
+```
+
+### 2. Build & Test the Rust WebAssembly Kernel
+
+```bash
+cd crates/invariant-kernel
+cargo test
+cargo build --target wasm32-unknown-unknown --release
+```
+
+### 3. Run the Interactive Web Application Locally
+
+```bash
+npm ci
+npm test
+npm run dev
+```
+
+---
+
+## Repository Layout
+
+| Path | Purpose |
+| :--- | :--- |
+| `crates/invariant-kernel/` | Safe Rust invariant arithmetic, Kleene 3VL, signed-zero `total_cmp`, and Frechet interval kernel compiled to `public/invariant_kernel.wasm` |
+| `python/when_tests_pass/` | Zero-dependency Python 3.12+ CLI (`probe-float`, `probe-sql`, `audit-rls`, `scorecard`) typed with `mypy --strict` |
+| `src/` | React 19 + TypeScript 6 interactive deduction bench, live WASM diagnostic probers, scorecard, and R&D team brief |
+| `worker/` | Optional Cloudflare Worker (`send_email` native binding) for direct problem/role notes with bounded streaming body validation and bot filtering |
+| `scripts/verify-canon.mjs` | Enforces LF line endings and style/integrity invariants across all files |
+
+---
+
+## Author
+
+Built by **Zuhal Karadavut** ([zuhalsicimkaradavut.com](https://zuhalsicimkaradavut.com) | [GitHub `@zuhalsicim`](https://github.com/zuhalsicim) | [ORCID `0009-0008-0228-3282`](https://orcid.org/0009-0008-0228-3282)).
+
+If your team works on scientific computing, computational biology, medical or scientific imaging, formal verification and database internals, or security-by-design systems in Germany, open the **For R&D & Engineering Teams** tab inside the app.
+
+## License
+
+Apache License 2.0 ([`LICENSE`](./LICENSE)).

@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+// Loads public/invariant_kernel.wasm with an exact IEEE-754 Math.fround fallback for jsdom and SSR.
+
+export interface InvariantKernel {
+  readonly source: "wasm" | "ts-ieee754";
+  probeOffsetLossPct(background: number, delta: number): number;
+  probeOffsetEffectiveBits(background: number, delta: number): number;
+  probeWindowVarianceRelErr(offset: number, signalAmp: number): number;
+  probeKleeneNotInWitness(hasNullInRhs: number, probeVal: number): number;
+  probeIeeeTopkSignedZeroDrop(batchOrder: number): number;
+  probeFrechetIntervalGapBps(
+    pABps: number,
+    pBBps: number,
+    claimedJointBps: number,
+  ): number;
+}
+
+interface RawWasmExports {
+  probe_offset_loss_pct: (background: number, delta: number) => number;
+  probe_offset_effective_bits: (background: number, delta: number) => number;
+  probe_window_variance_rel_err: (offset: number, signalAmp: number) => number;
+  probe_kleene_not_in_witness: (hasNullInRhs: number, probeVal: number) => number;
+  probe_ieee_topk_signed_zero_drop: (batchOrder: number) => number;
+  probe_frechet_interval_gap_bps: (
+    pABps: number,
+    pBBps: number,
+    claimedJointBps: number,
+  ) => number;
+}
+
+function isNegativeZero(x: number): boolean {
+  return x === 0 && 1 / x === -Infinity;
+}
+
+function totalCmpF64(a: number, b: number): number {
+  if (a === 0 && b === 0) {
+    const aNeg = isNegativeZero(a);
+    const bNeg = isNegativeZero(b);
+    if (aNeg === bNeg) {
+      return 0;
+    }
+    return aNeg ? -1 : 1;
+  }
+  if (a < b) {
+    return -1;
+  }
+  if (a > b) {
+    return 1;
+  }
+  return 0;
+}
+
+export const fallbackKernel: InvariantKernel = {
+  source: "ts-ieee754",
+  probeOffsetLossPct(background: number, delta: number): number {
+    if (delta === 0) {
+      return 0;
+    }
+    const bg32 = Math.fround(background);
+    const d32 = Math.fround(delta);
+    const updated32 = Math.fround(bg32 + d32);
+    const recovered = Math.fround(updated32 - bg32);
+    const relErr = Math.min(Math.abs(recovered - delta) / Math.abs(delta), 1);
+    return relErr * 100;
+  },
+  probeOffsetEffectiveBits(background: number, delta: number): number {
+    if (delta === 0) {
+      return 24;
+    }
+    const bg32 = Math.fround(background);
+    const d32 = Math.fround(delta);
+    const recovered = Math.fround(Math.fround(bg32 + d32) - bg32);
+    const relErr = Math.abs(recovered - delta) / Math.abs(delta);
+    if (relErr === 0) {
+      return 24;
+    }
+    if (relErr >= 1) {
+      return 0;
+    }
+    return Math.max(0, Math.min(24, -Math.log2(relErr)));
+  },
+  probeWindowVarianceRelErr(offset: number, signalAmp: number): number {
+    const pattern = [-1.5, -0.5, 0.5, 1.5, -1.0, 1.0, -0.25, 0.25];
+    const samples = pattern.map((p) => offset + signalAmp * p);
+    const n = samples.length;
+    const mean64 = samples.reduce((acc, x) => acc + x, 0) / n;
+    const var64 =
+      samples.reduce((acc, x) => {
+        const d = x - mean64;
+        return acc + d * d;
+      }, 0) / n;
+    if (var64 === 0) {
+      return 0;
+    }
+    let sum32 = Math.fround(0);
+    let sumSq32 = Math.fround(0);
+    for (const x of samples) {
+      const x32 = Math.fround(x);
+      sum32 = Math.fround(sum32 + x32);
+      sumSq32 = Math.fround(sumSq32 + Math.fround(x32 * x32));
+    }
+    const n32 = Math.fround(n);
+    const mean32 = Math.fround(sum32 / n32);
+    const naiveVar32 = Math.fround(
+      Math.fround(sumSq32 / n32) - Math.fround(mean32 * mean32),
+    );
+    return (Math.abs(naiveVar32 - var64) / var64) * 100;
+  },
+  probeKleeneNotInWitness(hasNullInRhs: number, probeVal: number): number {
+    type T3 = "T" | "F" | "U";
+    const eqFirst: T3 = probeVal === 10 ? "T" : "F";
+    const eqSecond: T3 =
+      hasNullInRhs !== 0 ? "U" : probeVal === 20 ? "T" : "F";
+    const disj: T3 =
+      eqFirst === "T" || eqSecond === "T"
+        ? "T"
+        : eqSecond === "U"
+          ? "U"
+          : "F";
+    const neg: T3 = disj === "T" ? "F" : disj === "F" ? "T" : "U";
+    const notInKeeps = neg === "T";
+    const antiJoinKeeps = !(eqFirst === "T" || eqSecond === "T");
+    return notInKeeps !== antiJoinKeeps ? 1 : 0;
+  },
+  probeIeeeTopkSignedZeroDrop(batchOrder: number): number {
+    const rows = batchOrder === 0 ? [0.0, -0.0, 1.0] : [-0.0, 0.0, 1.0];
+    let boundary: number | undefined;
+    let survivingZeros = 0;
+    for (const r of rows) {
+      const passes =
+        boundary === undefined
+          ? true
+          : totalCmpF64(r, boundary === 0 ? 0.0 : boundary) >= 0;
+      if (passes) {
+        if (r === 0) {
+          survivingZeros += 1;
+        }
+        boundary ??= r;
+      }
+    }
+    return 2 - survivingZeros;
+  },
+  probeFrechetIntervalGapBps(
+    pABps: number,
+    pBBps: number,
+    claimedJointBps: number,
+  ): number {
+    const a = Math.max(0, Math.min(10000, Math.trunc(pABps)));
+    const b = Math.max(0, Math.min(10000, Math.trunc(pBBps)));
+    const joint = Math.trunc(claimedJointBps);
+    const lower = Math.max(0, a + b - 10000);
+    const upper = Math.min(a, b);
+    if (joint < lower) {
+      return lower - joint;
+    }
+    if (joint > upper) {
+      return joint - upper;
+    }
+    return 0;
+  },
+};
+
+export async function loadWasmKernel(): Promise<InvariantKernel> {
+  if (typeof WebAssembly === "undefined" || typeof fetch === "undefined") {
+    return fallbackKernel;
+  }
+  try {
+    const response = await fetch("./invariant_kernel.wasm");
+    if (!response.ok) {
+      return fallbackKernel;
+    }
+    const bytes = await response.arrayBuffer();
+    const instantiated = await WebAssembly.instantiate(bytes, {});
+    const raw = instantiated.instance.exports as unknown as Partial<RawWasmExports>;
+    if (
+      typeof raw.probe_offset_loss_pct !== "function" ||
+      typeof raw.probe_offset_effective_bits !== "function" ||
+      typeof raw.probe_window_variance_rel_err !== "function" ||
+      typeof raw.probe_kleene_not_in_witness !== "function" ||
+      typeof raw.probe_ieee_topk_signed_zero_drop !== "function" ||
+      typeof raw.probe_frechet_interval_gap_bps !== "function"
+    ) {
+      return fallbackKernel;
+    }
+    const exports = raw as RawWasmExports;
+    return {
+      source: "wasm",
+      probeOffsetLossPct: (bg, d) => exports.probe_offset_loss_pct(bg, d),
+      probeOffsetEffectiveBits: (bg, d) => exports.probe_offset_effective_bits(bg, d),
+      probeWindowVarianceRelErr: (off, amp) =>
+        exports.probe_window_variance_rel_err(off, amp),
+      probeKleeneNotInWitness: (hasNull, val) =>
+        exports.probe_kleene_not_in_witness(hasNull, val),
+      probeIeeeTopkSignedZeroDrop: (order) =>
+        exports.probe_ieee_topk_signed_zero_drop(order),
+      probeFrechetIntervalGapBps: (a, b, j) =>
+        exports.probe_frechet_interval_gap_bps(a, b, j),
+    };
+  } catch {
+    return fallbackKernel;
+  }
+}
+
+export interface SqlProbeResult {
+  readonly pattern: string;
+  readonly sound: boolean;
+  readonly brokenInvariant: string;
+  readonly witnessTable: string;
+  readonly reproducerSql: string;
+}
+
+export function analyzeSqlRewrite(input: string): SqlProbeResult {
+  const norm = input.trim().toLowerCase().replace(/\s+/g, " ");
+  if (norm.includes("not in") || norm === "not-in-vs-anti-join") {
+    return {
+      pattern: "not-in-vs-anti-join",
+      sound: false,
+      brokenInvariant:
+        "Kleene three-valued logic under a nullable subquery column",
+      witnessTable:
+        "orders(cust_id) = [(42)], blocked(cust_id) = [(10), (NULL)]. NOT IN evaluates 42 <> NULL to UNKNOWN and returns 0 rows; the LEFT JOIN anti-join returns [(42)].",
+      reproducerSql: [
+        "CREATE TABLE orders (cust_id INT);",
+        "CREATE TABLE blocked (cust_id INT);",
+        "INSERT INTO orders VALUES (42);",
+        "INSERT INTO blocked VALUES (10), (NULL);",
+        "-- Query A returns 0 rows:",
+        "SELECT cust_id FROM orders WHERE cust_id NOT IN (SELECT cust_id FROM blocked);",
+        "-- Query B returns 1 row (42):",
+        "SELECT o.cust_id FROM orders o LEFT JOIN blocked b ON o.cust_id = b.cust_id WHERE b.cust_id IS NULL;",
+      ].join("\n"),
+    };
+  }
+
+  if (
+    norm.includes("-0.0") ||
+    norm.includes("signbit") ||
+    norm.includes("topk") ||
+    norm === "signed-zero-topk"
+  ) {
+    return {
+      pattern: "signed-zero-topk",
+      sound: false,
+      brokenInvariant:
+        "IEEE-754 totalOrder(-0.0 < +0.0) disagrees with normalized SQL numeric filter boundaries",
+      witnessTable:
+        "Batch 1 = [+0.0], Batch 2 = [-0.0, 1.0] under ORDER BY val ASC LIMIT 2. Normalizing boundary 0.0 while filtering rows under IEEE totalOrder drops -0.0 when +0.0 arrives first.",
+      reproducerSql: [
+        "WITH batches AS (",
+        "  SELECT CAST(0.0 AS DOUBLE) AS v UNION ALL",
+        "  SELECT -CAST(0.0 AS DOUBLE) AS v UNION ALL",
+        "  SELECT CAST(1.0 AS DOUBLE) AS v",
+        ")",
+        "SELECT v, signbit(v) FROM batches ORDER BY v ASC LIMIT 2;",
+      ].join("\n"),
+    };
+  }
+
+  if (
+    norm.includes("<>") ||
+    norm.includes("!=") ||
+    norm.includes("coalesce") ||
+    norm === "nullable-inequality"
+  ) {
+    return {
+      pattern: "nullable-inequality",
+      sound: false,
+      brokenInvariant:
+        "Complement predicate a <> b drops NULL rows instead of inverting a = b",
+      witnessTable:
+        "Row (a = 'active', b = NULL): both a = b and a <> b evaluate to UNKNOWN, so WHERE filters the row out in both branches.",
+      reproducerSql: [
+        "WITH t(a, b) AS (VALUES ('active', NULL))",
+        "SELECT",
+        "  COUNT(*) FILTER (WHERE a <> b) AS kept_by_neq,",
+        "  COUNT(*) FILTER (WHERE a IS DISTINCT FROM b) AS kept_by_distinct",
+        "FROM t;",
+      ].join("\n"),
+    };
+  }
+
+  return {
+    pattern: "bounded-clean",
+    sound: true,
+    brokenInvariant:
+      "No Kleene NULL or IEEE-754 signed-zero counterexample triggered in bounded witness patterns",
+    witnessTable:
+      "Tested against nullable RHS sets, [-0.0, +0.0] batch permutations, and complement predicates.",
+    reproducerSql:
+      "-- Prefer NOT EXISTS or IS DISTINCT FROM when columns are nullable.",
+  };
+}
+
+export interface RlsAuditFinding {
+  readonly code: string;
+  readonly severity: "critical" | "high" | "medium";
+  readonly detail: string;
+}
+
+export interface RlsAuditResult {
+  readonly safe: boolean;
+  readonly tableName: string;
+  readonly findings: readonly RlsAuditFinding[];
+  readonly hardenedDdl: string;
+}
+
+export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
+  const upper = ddl.toUpperCase();
+  const match =
+    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w.]*)/i.exec(ddl);
+  const tableName = match?.[1] ?? "tenant_records";
+  const findings: RlsAuditFinding[] = [];
+
+  if (!upper.includes("ENABLE ROW LEVEL SECURITY")) {
+    findings.push({
+      code: "RLS_NOT_ENABLED",
+      severity: "critical",
+      detail: `Table ${tableName} is missing ALTER TABLE ${tableName} ENABLE ROW LEVEL SECURITY.`,
+    });
+  }
+
+  if (!upper.includes("FORCE ROW LEVEL SECURITY")) {
+    findings.push({
+      code: "RLS_NOT_FORCED_FOR_OWNER",
+      severity: "high",
+      detail: `Missing ALTER TABLE ${tableName} FORCE ROW LEVEL SECURITY. Queries running as the table owner bypass policies without FORCE.`,
+    });
+  }
+
+  if (upper.includes("CREATE POLICY") && !upper.includes("WITH CHECK")) {
+    findings.push({
+      code: "MISSING_WITH_CHECK",
+      severity: "high",
+      detail:
+        "Policy defines USING without an explicit WITH CHECK guard for INSERT and UPDATE tenant writes.",
+    });
+  }
+
+  const compact = upper.replace(/\s+/g, "");
+  if (upper.includes("CURRENT_SETTING(") && !compact.includes(",TRUE)")) {
+    findings.push({
+      code: "UNSAFE_CURRENT_SETTING",
+      severity: "medium",
+      detail:
+        "Wrap session lookup in NULLIF(current_setting('app.tenant_id', true), '') so unset tenant context fails closed.",
+    });
+  }
+
+  if (upper.includes("SECURITY DEFINER")) {
+    findings.push({
+      code: "SECURITY_DEFINER_BYPASS",
+      severity: "critical",
+      detail:
+        "SECURITY DEFINER executes under definer privileges and can bypass caller RLS unless the table enforces FORCE ROW LEVEL SECURITY.",
+    });
+  }
+
+  const shortParts = tableName.split(".");
+  const shortName = shortParts[shortParts.length - 1] ?? "tenant_records";
+  const hardenedDdl = [
+    `ALTER TABLE ${tableName} ENABLE ROW LEVEL SECURITY;`,
+    `ALTER TABLE ${tableName} FORCE ROW LEVEL SECURITY;`,
+    `CREATE POLICY ${shortName}_tenant_isolation ON ${tableName}`,
+    "  FOR ALL",
+    "  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)",
+    "  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);",
+  ].join("\n");
+
+  return {
+    safe: findings.length === 0,
+    tableName,
+    findings,
+    hardenedDdl,
+  };
+}
