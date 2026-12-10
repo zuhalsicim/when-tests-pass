@@ -1,6 +1,6 @@
 {
   "name": "when-tests-pass",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Interactive invariant deduction mysteries, WASM-powered numerical/SQL/RLS diagnostic probers, and multi-domain soundness scorecard.",
   "type": "module",

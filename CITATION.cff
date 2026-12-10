@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software or benchmark suite, please cite it as below."
+type: software
+title: "When Tests Pass: Interactive Invariant Deduction Mysteries, WASM Counterexample Probers, and Multi-Domain Soundness Scorecard"
+abstract: >-
+  Eight real engineering investigations where unit tests and aggregate metrics stayed green while
+  physical, numerical, formal, or multi-tenant invariants broke, paired with a safe Rust and
+  WebAssembly counterexample kernel (invariant-kernel), a zero-dependency Python 3.12+ CLI
+  (when-tests-pass), a composite GitHub Action for gating numerical solvers and PostgreSQL
+  Row-Level Security migrations, and a reproducible soundness scorecard across Runge-Kutta fluid
+  integrators, binary32 stencil absorption, quantized conservation surrogates, columnar TopK
+  signed-zero pruning, Kleene three-valued SQL anti-joins, volumetric CT registration variance,
+  conformer batch masking, and multi-tenant database isolation.
+authors:
+  - family-names: Karadavut
+    given-names: Zuhal
+    alias: zuhalsicim
+    orcid: "https://orcid.org/0009-0008-0228-3282"
+version: "0.1.1"
+date-released: "2026-12-11"
+repository-code: "https://github.com/zuhalsicim/when-tests-pass"
+url: "https://zuhalsicimkaradavut.com/when-tests-pass/"
+license: Apache-2.0
+keywords:
+  - scientific-computing
+  - numerical-reliability
+  - floating-point
+  - formal-verification
+  - sql-three-valued-logic
+  - database-internals
+  - postgresql-rls
+  - medical-imaging
+  - computational-biology
+  - webassembly
+  - rust

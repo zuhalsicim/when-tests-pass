@@ -6,7 +6,7 @@
 
 **Interactive invariant-deduction mysteries, a Rust-to-WebAssembly diagnostic prober, and a reproducible soundness scorecard for bugs that slip past green CI.**
 
-Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)**
+Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)** · Mirror: **[Hugging Face Space `ZuhalSicim/when-tests-pass`](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass)**
 
 ---
 
@@ -62,7 +62,7 @@ when-tests-pass-rs probe-variance -1024.0 0.05
 ### 3. Use in GitHub Actions CI (`action.yml`)
 
 ```yaml
-- uses: zuhalsicim/when-tests-pass@v0.1.0
+- uses: zuhalsicim/when-tests-pass@v0.1.1
   with:
     mode: audit-rls
     file: migrations/001_tenants.sql
@@ -86,7 +86,7 @@ npm run dev
 | `python/when_tests_pass/` | Zero-dependency Python 3.12+ CLI (`probe-float`, `probe-code`, `probe-sql`, `audit-rls`, `scorecard`) typed with `mypy --strict` |
 | `action.yml` | Composite GitHub Action for gating SQL migrations and numerical code in CI |
 | `src/` | React 19 + TypeScript 6 interactive deduction bench, live WASM diagnostic probers, and multi-domain scorecard |
-| `worker/` | Optional Cloudflare Worker (`send_email` native binding) for direct problem/role notes with bounded streaming body validation |
+| `worker/` | Cloudflare Worker + Western Europe (`WEUR`) D1 database (`when-tests-pass-inbox`) for direct problem/role notes with bounded streaming body validation |
 | `scripts/verify-canon.mjs` | Enforces LF line endings, binary assets, and style/integrity invariants across all files |
 
 ---
