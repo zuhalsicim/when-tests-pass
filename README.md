@@ -6,7 +6,7 @@
 
 **Interactive invariant-deduction mysteries, a Rust-to-WebAssembly diagnostic prober, and a reproducible soundness scorecard for bugs that slip past green CI.**
 
-Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)** · Mirror: **[Hugging Face Space `ZuhalSicim/when-tests-pass`](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass)**
+Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)** · Mirror: **[Hugging Face Space `ZuhalSicim/when-tests-pass`](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass)** · Archive: **[DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)**
 
 ---
 

@@ -21,6 +21,7 @@ date-released: "2026-12-11"
 repository-code: "https://github.com/zuhalsicim/when-tests-pass"
 url: "https://zuhalsicimkaradavut.com/when-tests-pass/"
 license: Apache-2.0
+doi: "10.5281/zenodo.25073926"
 keywords:
   - scientific-computing
   - numerical-reliability
