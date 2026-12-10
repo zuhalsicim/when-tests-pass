@@ -233,6 +233,30 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
   }
 
   if (
+    (norm.includes("left join") && norm.includes("count(*)")) ||
+    norm === "left-join-count-star"
+  ) {
+    return {
+      pattern: "left-join-count-star",
+      sound: false,
+      brokenInvariant:
+        "Empty-group cardinality preservation under correlated subquery unnesting (COUNT(*) vs COUNT(join_key))",
+      witnessTable:
+        "customers(id) = [(1)], orders(cust_id) = []. Correlated scalar subquery returns (1, 0), whereas LEFT JOIN ... GROUP BY c.id with COUNT(*) counts the NULL-extended outer row and returns (1, 1).",
+      reproducerSql: [
+        "WITH customers(id) AS (VALUES (1)),",
+        "     orders(cust_id) AS (SELECT 1 WHERE FALSE)",
+        "SELECT",
+        "  c.id,",
+        "  COUNT(*) AS buggy_unnested_count,",
+        "  COUNT(o.cust_id) AS sound_unnested_count",
+        "FROM customers c LEFT JOIN orders o ON c.id = o.cust_id",
+        "GROUP BY c.id;",
+      ].join("\n"),
+    };
+  }
+
+  if (
     norm.includes("-0.0") ||
     norm.includes("signbit") ||
     norm.includes("topk") ||
@@ -266,7 +290,7 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
       pattern: "nullable-inequality",
       sound: false,
       brokenInvariant:
-        "Complement predicate a <> b drops NULL rows instead of inverting a = b",
+        "Complement predicate a <> b drops NULL rows instead of inverting a = b (law of excluded middle fails in 3VL)",
       witnessTable:
         "Row (a = 'active', b = NULL): both a = b and a <> b evaluate to UNKNOWN, so WHERE filters the row out in both branches.",
       reproducerSql: [
@@ -283,11 +307,11 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
     pattern: "bounded-clean",
     sound: true,
     brokenInvariant:
-      "No Kleene NULL or IEEE-754 signed-zero counterexample triggered in bounded witness patterns",
+      "No Kleene NULL, unnested COUNT(*), or IEEE-754 signed-zero counterexample triggered in bounded witness patterns",
     witnessTable:
-      "Tested against nullable RHS sets, [-0.0, +0.0] batch permutations, and complement predicates.",
+      "Tested against nullable RHS sets, empty LEFT JOIN groups, [-0.0, +0.0] batch permutations, and complement predicates.",
     reproducerSql:
-      "-- Prefer NOT EXISTS or IS DISTINCT FROM when columns are nullable.",
+      "-- Prefer NOT EXISTS, COUNT(joined_pk), and IS DISTINCT FROM when columns are nullable.",
   };
 }
 
@@ -306,6 +330,7 @@ export interface RlsAuditResult {
 
 export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
   const upper = ddl.toUpperCase();
+  const compact = upper.replace(/\s+/g, "");
   const match =
     /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w.]*)/i.exec(ddl);
   const tableName = match?.[1] ?? "tenant_records";
@@ -336,7 +361,6 @@ export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
     });
   }
 
-  const compact = upper.replace(/\s+/g, "");
   if (upper.includes("CURRENT_SETTING(") && !compact.includes(",TRUE)")) {
     findings.push({
       code: "UNSAFE_CURRENT_SETTING",
@@ -352,6 +376,28 @@ export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
       severity: "critical",
       detail:
         "SECURITY DEFINER executes under definer privileges and can bypass caller RLS unless the table enforces FORCE ROW LEVEL SECURITY.",
+    });
+  }
+
+  if (
+    /CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b/i.test(ddl) &&
+    !compact.includes("SECURITY_INVOKER=TRUE") &&
+    !compact.includes("SECURITY_INVOKER=ON")
+  ) {
+    findings.push({
+      code: "VIEW_WITHOUT_SECURITY_INVOKER",
+      severity: "high",
+      detail:
+        "PostgreSQL views execute with the view owner's permissions by default; add WITH (security_invoker = true) on PostgreSQL 15+ so caller RLS policies apply.",
+    });
+  }
+
+  if (/\bBYPASSRLS\b/i.test(ddl) && !/\bNOBYPASSRLS\b/i.test(ddl)) {
+    findings.push({
+      code: "ROLE_BYPASSRLS_GRANTED",
+      severity: "critical",
+      detail:
+        "Role migration grants BYPASSRLS, allowing connections on that role to ignore all row-level security policies even with FORCE RLS.",
     });
   }
 

@@ -5,8 +5,95 @@ import type { InvariantKernel } from "../wasm/kernel.ts";
 
 interface MysteryBenchProps {
   readonly kernel: InvariantKernel;
+  readonly selectedCaseId: string;
+  readonly onSelectCase: (caseId: string) => void;
+  readonly onOpenTeams: () => void;
   readonly solvedIds: readonly string[];
   readonly onMarkSolved: (caseId: string) => void;
+}
+
+export function MantissaBitStrip({
+  survivingBits,
+}: {
+  readonly survivingBits: number;
+}) {
+  const whole = Math.round(Math.max(0, Math.min(24, survivingBits)));
+  const cells = Array.from({ length: 24 }, (_, idx) => idx < whole);
+  return (
+    <div className="bit-strip-wrap">
+      <div className="bit-strip-caption">
+        <span>IEEE-754 binary32 precision budget (24 significand bits)</span>
+        <span>
+          {whole} surviving / {24 - whole} rounded off
+        </span>
+      </div>
+      <div
+        className="bit-strip"
+        role="img"
+        aria-label={`${String(whole)} of 24 binary32 significand bits surviving`}
+      >
+        {cells.map((alive, idx) => (
+          <span
+            key={idx}
+            className={`bit-cell ${alive ? "alive" : ""}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Rk4LogLogSvg({ activeK }: { readonly activeK: number }) {
+  const ks = [0, 1, 2, 3, 4];
+  const mapX = (k: number) => 42 + k * 82;
+  const mapYSlope3 = (k: number) => 24 + k * 22;
+  const mapYSlope4 = (k: number) => 24 + k * 31;
+
+  const poly3 = ks.map((k) => `${String(mapX(k))},${String(mapYSlope3(k))}`).join(" ");
+  const poly4 = ks.map((k) => `${String(mapX(k))},${String(mapYSlope4(k))}`).join(" ");
+
+  return (
+    <svg
+      className="plot-svg"
+      viewBox="0 0 420 165"
+      role="img"
+      aria-label="Log-log step-halving convergence comparison showing observed slope 3.00 diverging from expected RK4 slope 4.00"
+    >
+      <line x1="36" y1="148" x2="392" y2="148" stroke="#304156" strokeWidth="1" />
+      <line x1="36" y1="16" x2="36" y2="148" stroke="#304156" strokeWidth="1" />
+      <polyline
+        fill="none"
+        stroke="#33b873"
+        strokeWidth="2"
+        strokeDasharray="5 4"
+        points={poly4}
+      />
+      <polyline
+        fill="none"
+        stroke="#e06055"
+        strokeWidth="2.5"
+        points={poly3}
+      />
+      <circle
+        cx={mapX(activeK)}
+        cy={mapYSlope3(activeK)}
+        r="5"
+        fill="#e06055"
+      />
+      <circle
+        cx={mapX(activeK)}
+        cy={mapYSlope4(activeK)}
+        r="4"
+        fill="#33b873"
+      />
+      <text x="240" y="72" fill="#f49b94" fontSize="11" fontFamily="monospace">
+        Stage-4 rhs2: slope 3.00
+      </text>
+      <text x="195" y="140" fill="#82e3af" fontSize="11" fontFamily="monospace">
+        True RK4 rhs3: slope 4.00
+      </text>
+    </svg>
+  );
 }
 
 function CaseInstrument({
@@ -17,7 +104,7 @@ function CaseInstrument({
   readonly kernel: InvariantKernel;
 }) {
   const [rk4Refinement, setRk4Refinement] = useState<number>(2);
-  const [f32BgLog, setF32BgLog] = useState<number>(2.46); // 10^2.46 ~= 288.4 K
+  const [f32BgLog, setF32BgLog] = useState<number>(2.46);
   const [batchOrder, setBatchOrder] = useState<number>(0);
   const [hasNullInBlocked, setHasNullInBlocked] = useState<boolean>(true);
   const [staticUpdates, setStaticUpdates] = useState<number>(18);
@@ -73,6 +160,7 @@ function CaseInstrument({
               </div>
             </div>
           </div>
+          <Rk4LogLogSvg activeK={rk4Refinement} />
         </div>
       );
     }
@@ -130,6 +218,7 @@ function CaseInstrument({
               <div className="telemetry-num">{bits.toFixed(1)} / 24.0</div>
             </div>
           </div>
+          <MantissaBitStrip survivingBits={bits} />
         </div>
       );
     }
@@ -493,18 +582,19 @@ function CaseInstrument({
 
 export function MysteryBench({
   kernel,
+  selectedCaseId,
+  onSelectCase,
+  onOpenTeams,
   solvedIds,
   onMarkSolved,
 }: MysteryBenchProps) {
-  const [selectedCaseId, setSelectedCaseId] = useState<string>(
-    MYSTERY_CASES[0]?.id ?? "rk4-stage4-order-drop",
-  );
   const [selections, setSelections] = useState<
     Record<string, { invariantId: string; mechanismId: string }>
   >({});
   const [attemptState, setAttemptState] = useState<
     Record<string, "solved" | "mismatch" | undefined>
   >({});
+  const [copiedCaseId, setCopiedCaseId] = useState<string>("");
 
   const activeCase =
     MYSTERY_CASES.find((c) => c.id === selectedCaseId) ?? MYSTERY_CASES[0];
@@ -521,6 +611,10 @@ export function MysteryBench({
     solvedIds.includes(activeCase.id) ||
     attemptState[activeCase.id] === "solved";
 
+  const nextUnsolved = MYSTERY_CASES.find(
+    (c) => c.id !== activeCase.id && !solvedIds.includes(c.id),
+  );
+
   const handleVerifyDeduction = () => {
     if (
       currentPick.invariantId === activeCase.correctInvariantId &&
@@ -530,6 +624,18 @@ export function MysteryBench({
       onMarkSolved(activeCase.id);
     } else {
       setAttemptState((prev) => ({ ...prev, [activeCase.id]: "mismatch" }));
+    }
+  };
+
+  const handleCopyCaseLink = async () => {
+    try {
+      const shareUrl = new URL(window.location.href);
+      shareUrl.searchParams.delete("tab");
+      shareUrl.searchParams.set("case", activeCase.id);
+      await navigator.clipboard.writeText(shareUrl.toString());
+      setCopiedCaseId(activeCase.id);
+    } catch {
+      setCopiedCaseId("");
     }
   };
 
@@ -544,7 +650,7 @@ export function MysteryBench({
               type="button"
               className={`case-item ${item.id === activeCase.id ? "selected" : ""}`}
               onClick={() => {
-                setSelectedCaseId(item.id);
+                onSelectCase(item.id);
               }}
             >
               <div className="case-item-top">
@@ -572,7 +678,21 @@ export function MysteryBench({
               {activeCase.numberLabel}: {activeCase.title}
             </h2>
           </div>
-          <span className="badge badge-green">{activeCase.ciStatusLabel}</span>
+          <div className="btn-row">
+            <span className="badge badge-green">{activeCase.ciStatusLabel}</span>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "0.28rem 0.65rem", fontSize: "0.76rem" }}
+              onClick={() => {
+                void handleCopyCaseLink();
+              }}
+            >
+              {copiedCaseId === activeCase.id
+                ? "Copied case link"
+                : "Share Case Link"}
+            </button>
+          </div>
         </div>
 
         <p style={{ margin: "0.4rem 0 0.9rem", color: "var(--text-muted)" }}>
@@ -710,18 +830,42 @@ export function MysteryBench({
               >
                 <strong>Engineering Safeguard:</strong> {activeCase.fixSummary}
               </p>
-              <div className="btn-row">
-                {activeCase.proofLinks.map((link) => (
-                  <a
-                    key={link.url}
-                    href={link.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ fontSize: "0.84rem" }}
+              <div
+                className="btn-row"
+                style={{ justifyContent: "space-between" }}
+              >
+                <div className="btn-row">
+                  {activeCase.proofLinks.map((link) => (
+                    <a
+                      key={link.url}
+                      href={link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: "0.84rem" }}
+                    >
+                      {link.label}
+                    </a>
+                  ))}
+                </div>
+                {nextUnsolved ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      onSelectCase(nextUnsolved.id);
+                    }}
                   >
-                    {link.label}
-                  </a>
-                ))}
+                    Next: {nextUnsolved.numberLabel}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={onOpenTeams}
+                  >
+                    All 8 Verified: Open R&amp;D Team Brief
+                  </button>
+                )}
               </div>
             </div>
           ) : null}

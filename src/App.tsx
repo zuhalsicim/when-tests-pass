@@ -11,9 +11,36 @@ import {
   type InvariantKernel,
 } from "./wasm/kernel.ts";
 
-type ActiveTab = "mysteries" | "prober" | "scorecard" | "teams";
+export type ActiveTab = "mysteries" | "prober" | "scorecard" | "teams";
 
 const STORAGE_KEY = "wtp_solved_cases_v1";
+
+function readInitialRoute(): { tab: ActiveTab; caseId: string } {
+  const fallbackCase = MYSTERY_CASES[0]?.id ?? "rk4-stage4-order-drop";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const caseParam = params.get("case");
+    const tabParam = params.get("tab");
+    const matchedCase = MYSTERY_CASES.find((c) => c.id === caseParam);
+    if (
+      tabParam === "prober" ||
+      tabParam === "scorecard" ||
+      tabParam === "teams" ||
+      tabParam === "mysteries"
+    ) {
+      return {
+        tab: tabParam,
+        caseId: matchedCase?.id ?? fallbackCase,
+      };
+    }
+    if (matchedCase) {
+      return { tab: "mysteries", caseId: matchedCase.id };
+    }
+  } catch {
+    // Fallback cleanly in non-browser environments.
+  }
+  return { tab: "mysteries", caseId: fallbackCase };
+}
 
 function readInitialSolved(): string[] {
   try {
@@ -35,7 +62,9 @@ function readInitialSolved(): string[] {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("mysteries");
+  const [route, setRoute] = useState<{ tab: ActiveTab; caseId: string }>(
+    readInitialRoute,
+  );
   const [kernel, setKernel] = useState<InvariantKernel>(fallbackKernel);
   const [solvedIds, setSolvedIds] = useState<string[]>(readInitialSolved);
 
@@ -50,6 +79,30 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (route.tab === "mysteries") {
+        url.searchParams.delete("tab");
+        url.searchParams.set("case", route.caseId);
+      } else {
+        url.searchParams.set("tab", route.tab);
+        url.searchParams.delete("case");
+      }
+      window.history.replaceState(null, "", url.toString());
+    } catch {
+      // Ignore history errors in restricted test sandboxes.
+    }
+  }, [route]);
+
+  const setActiveTab = (tab: ActiveTab) => {
+    setRoute((prev) => ({ ...prev, tab }));
+  };
+
+  const setSelectedCaseId = (caseId: string) => {
+    setRoute({ tab: "mysteries", caseId });
+  };
 
   const handleMarkSolved = (caseId: string) => {
     setSolvedIds((prev) => {
@@ -67,6 +120,7 @@ export function App() {
   };
 
   const cardOpened = solvedIds.length >= 2;
+  const activeTab = route.tab;
 
   return (
     <div className="app-shell">
@@ -157,9 +211,15 @@ export function App() {
       </nav>
 
       {cardOpened && activeTab !== "teams" ? (
-        <div className="verified-banner" role="region" aria-label="Team brief note">
+        <div
+          className="verified-banner"
+          role="region"
+          aria-label="Team brief note"
+        >
           <div style={{ fontSize: "0.9rem" }}>
-            <strong>Bench note opened ({solvedIds.length} cases verified):</strong>{" "}
+            <strong>
+              Bench note opened ({solvedIds.length} cases verified):
+            </strong>{" "}
             Hiring for a scientific computing, formal verification, database,
             comp-bio, imaging, or security-by-design team in Germany?
           </div>
@@ -179,6 +239,11 @@ export function App() {
         {activeTab === "mysteries" ? (
           <MysteryBench
             kernel={kernel}
+            selectedCaseId={route.caseId}
+            onSelectCase={setSelectedCaseId}
+            onOpenTeams={() => {
+              setActiveTab("teams");
+            }}
             solvedIds={solvedIds}
             onMarkSolved={handleMarkSolved}
           />

@@ -204,7 +204,23 @@ export function TeamHoneypot({ solvedCount, totalCount }: TeamHoneypotProps) {
           target="_blank"
           rel="noreferrer"
         >
-          Portfolio &amp; Write-Ups (zuhalsicimkaradavut.com)
+          Portfolio (zuhalsicimkaradavut.com)
+        </a>
+        <a
+          className="btn"
+          href="https://zuhalsicimkaradavut.com/Zuhal_Karadavut_CV.pdf"
+          target="_blank"
+          rel="noreferrer"
+        >
+          CV (EN, PDF)
+        </a>
+        <a
+          className="btn"
+          href="https://zuhalsicimkaradavut.com/Zuhal_Karadavut_Lebenslauf.pdf"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Lebenslauf (DE, PDF)
         </a>
         <a
           className="btn"
@@ -220,15 +236,31 @@ export function TeamHoneypot({ solvedCount, totalCount }: TeamHoneypotProps) {
           target="_blank"
           rel="noreferrer"
         >
-          ORCID (0009-0008-0228-3282)
+          ORCID
         </a>
         <a
           className="btn"
-          href="https://www.linkedin.com/in/zuhalsicim"
+          href="https://www.linkedin.com/in/zuhal-sicim-70908b167"
           target="_blank"
           rel="noreferrer"
         >
           LinkedIn
+        </a>
+        <a
+          className="btn"
+          href="https://www.xing.com/profile/Zuhal_Karadavut"
+          target="_blank"
+          rel="noreferrer"
+        >
+          XING
+        </a>
+        <a
+          className="btn"
+          href="https://bsky.app/profile/did:plc:coo2sbjk23pqqift2ujo5lqh"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Bluesky
         </a>
       </div>
 

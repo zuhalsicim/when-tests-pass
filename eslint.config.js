@@ -36,6 +36,10 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
+    files: ["src/__tests__/**/*.{ts,tsx}"],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+  },
+  {
     files: ["scripts/**/*.mjs", "vite.config.ts", "eslint.config.js"],
     languageOptions: { globals: globals.node },
   },

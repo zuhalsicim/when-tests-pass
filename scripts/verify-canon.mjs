@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Enforces LF line endings, zero em-dashes, zero banned AI-isms, and exact verbatim public bio.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -118,6 +118,13 @@ if (!teamContent.includes(VERBATIM_BIO)) {
 }
 if (!teamContent.includes(CLOSING_LINE)) {
   failures.push("src/components/TeamHoneypot.tsx: missing canonical closing line");
+}
+
+for (const requiredAsset of ["public/invariant_kernel.wasm", "public/og-card.png"]) {
+  const assetPath = resolve(rootDir, requiredAsset);
+  if (!existsSync(assetPath) || statSync(assetPath).size < 512) {
+    failures.push(`${requiredAsset}: missing or unexpectedly small binary asset`);
+  }
 }
 
 if (failures.length > 0) {

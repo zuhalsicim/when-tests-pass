@@ -5,6 +5,7 @@ import {
   auditPostgresRlsDdl,
   type InvariantKernel,
 } from "../wasm/kernel.ts";
+import { MantissaBitStrip } from "./MysteryBench.tsx";
 
 type ProberSubtab = "float-frechet" | "sql-witness" | "postgres-rls";
 
@@ -203,6 +204,10 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
             </div>
           </div>
 
+          <div style={{ marginBottom: "1rem" }}>
+            <MantissaBitStrip survivingBits={effBits} />
+          </div>
+
           <div className="instrument-box">
             <p className="instrument-title">
               Exact Frechet-Hoeffding Joint Probability Bound Check (Basis
@@ -324,6 +329,17 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
               }}
             >
               Preset: TopK Signed Zero (-0.0)
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setSqlInput(
+                  "SELECT c.id, COUNT(*) FROM customers c LEFT JOIN orders o ON c.id = o.cust_id GROUP BY c.id;",
+                );
+              }}
+            >
+              Preset: LEFT JOIN COUNT(*)
             </button>
             <button
               type="button"

@@ -387,6 +387,49 @@ pre {
   font-weight: 600;
 }
 
+.bit-strip-wrap {
+  margin-top: 0.85rem;
+}
+
+.bit-strip-caption {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  margin-bottom: 0.32rem;
+}
+
+.bit-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.bit-cell {
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: rgba(224, 96, 85, 0.18);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.bit-cell.alive {
+  background: rgba(51, 184, 115, 0.72);
+  border-color: rgba(130, 227, 175, 0.85);
+}
+
+.plot-svg {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  margin-top: 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+}
+
 .deduction-ledger {
   margin-top: 1.2rem;
   padding-top: 1.1rem;

@@ -35,6 +35,12 @@ def test_sql_prober_constructs_null_and_signed_zero_counterexamples() -> None:
     assert not zero_rep.sound
     assert "totalOrder" in zero_rep.broken_invariant
 
+    cnt_rep = probe_sql_equivalence(
+        "SELECT c.id, COUNT(*) FROM customers c LEFT JOIN orders o ON c.id = o.id GROUP BY c.id"
+    )
+    assert not cnt_rep.sound
+    assert cnt_rep.pattern == "left-join-count-star"
+
     ok_rep = probe_sql_equivalence("SELECT id FROM orders WHERE id = 1")
     assert ok_rep.sound
 
@@ -43,6 +49,7 @@ def test_postgres_rls_auditor_catches_missing_force_and_with_check() -> None:
     weak_ddl = (
         "CREATE TABLE invoices (id uuid, tenant_id uuid);\n"
         "ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;\n"
+        "CREATE VIEW invoices_v AS SELECT * FROM invoices;\n"
         "CREATE POLICY inv_pol ON invoices FOR SELECT "
         "USING (tenant_id = current_setting('app.tenant_id')::uuid);"
     )
@@ -51,6 +58,7 @@ def test_postgres_rls_auditor_catches_missing_force_and_with_check() -> None:
     codes = {f.code for f in audit.findings}
     assert "RLS_NOT_FORCED_FOR_OWNER" in codes
     assert "MISSING_WITH_CHECK" in codes
+    assert "VIEW_WITHOUT_SECURITY_INVOKER" in codes
 
     clean_audit = audit_postgres_rls(
         "CREATE TABLE invoices (id uuid, tenant_id uuid);\n" + audit.hardened_ddl

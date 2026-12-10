@@ -113,6 +113,24 @@ def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
             ),
         )
 
+    if ("left join" in norm and "count(*)" in norm) or norm == "left-join-count-star":
+        return SqlWitnessReport(
+            pattern="left-join-count-star",
+            sound=False,
+            broken_invariant="Empty-group cardinality under correlated COUNT(*) subquery unnesting",
+            witness_description=(
+                "customers(id) = [(1)], orders(cust_id) = []. Correlated subquery returns (1, 0), "
+                "whereas LEFT JOIN ... GROUP BY with COUNT(*) counts the NULL-extended outer row "
+                "and returns (1, 1)."
+            ),
+            reproducer_sql=(
+                "WITH customers(id) AS (VALUES (1)),\n"
+                "     orders(cust_id) AS (SELECT 1 WHERE FALSE)\n"
+                "SELECT c.id, COUNT(*) AS buggy_cnt, COUNT(o.cust_id) AS sound_cnt\n"
+                "FROM customers c LEFT JOIN orders o ON c.id = o.cust_id GROUP BY c.id;"
+            ),
+        )
+
     if "-0.0" in norm or "topk" in norm or norm == "signed-zero-topk":
         return SqlWitnessReport(
             pattern="signed-zero-topk",
@@ -153,8 +171,8 @@ def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
     return SqlWitnessReport(
         pattern="custom-checked",
         sound=True,
-        broken_invariant="No 3VL NULL or signed-zero counterexample matched in bounded witness set",
-        witness_description="Checked against NULL, -0.0, +0.0, and duplicate-row small models.",
+        broken_invariant="No 3VL NULL, unnested COUNT(*), or signed-zero counterexample matched",
+        witness_description="Checked against NULL, empty LEFT JOIN groups, and [-0.0, +0.0] models.",
         reproducer_sql=(
             "-- Add `IS NOT DISTINCT FROM` for NULL-safe equality "
             "and avoid `NOT IN` over nullable subqueries."
@@ -179,6 +197,7 @@ class RlsAuditReport:
 def audit_postgres_rls(ddl: str) -> RlsAuditReport:
     """Audit PostgreSQL multi-tenant migration SQL for common Row-Level Security bypass paths."""
     upper = ddl.upper()
+    compact = re.sub(r"\s+", "", upper)
     findings: list[RlsFinding] = []
 
     table_match = re.search(
@@ -224,8 +243,7 @@ def audit_postgres_rls(ddl: str) -> RlsAuditReport:
             )
         )
 
-    normalized_setting = upper.replace(" ", "")
-    if "CURRENT_SETTING(" in upper and ",TRUE)" not in normalized_setting:
+    if "CURRENT_SETTING(" in upper and ",TRUE)" not in compact:
         findings.append(
             RlsFinding(
                 code="UNSAFE_CURRENT_SETTING",
@@ -246,6 +264,33 @@ def audit_postgres_rls(ddl: str) -> RlsAuditReport:
                     "`SECURITY DEFINER` function executes with definer privileges "
                     "and can bypass caller RLS unless table has FORCE RLS."
                 ),
+            )
+        )
+
+    if (
+        re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b", ddl, re.IGNORECASE)
+        and "SECURITY_INVOKER=TRUE" not in compact
+        and "SECURITY_INVOKER=ON" not in compact
+    ):
+        findings.append(
+            RlsFinding(
+                code="VIEW_WITHOUT_SECURITY_INVOKER",
+                severity="high",
+                detail=(
+                    "Views run as view owner by default; add `WITH (security_invoker = true)` "
+                    "on PostgreSQL 15+ so caller RLS policies apply."
+                ),
+            )
+        )
+
+    if re.search(r"\bBYPASSRLS\b", ddl, re.IGNORECASE) and not re.search(
+        r"\bNOBYPASSRLS\b", ddl, re.IGNORECASE
+    ):
+        findings.append(
+            RlsFinding(
+                code="ROLE_BYPASSRLS_GRANTED",
+                severity="critical",
+                detail="Role grants BYPASSRLS, ignoring all RLS policies even with FORCE RLS.",
             )
         )
 
