@@ -15,6 +15,13 @@
     "SENDER_ADDRESS": "honeypot@zuhalsicimkaradavut.com",
     "RECIPIENT_ADDRESS": "sicimzuhal@gmail.com"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "when-tests-pass-inbox",
+      "database_id": "ea1917f9-285a-4417-a681-3cfe88bbd0c9"
+    }
+  ],
   "send_email": [
     {
       "name": "EMAIL",

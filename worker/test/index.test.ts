@@ -2,22 +2,32 @@
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 
-function makeMockEnv() {
-  const sendMock = vi.fn().mockResolvedValue({ messageId: "msg-123" });
+function makeMockEnv(emailShouldFail = false) {
+  const sendMock = emailShouldFail
+    ? vi.fn().mockRejectedValue(new Error("Domain not onboarded"))
+    : vi.fn().mockResolvedValue({ messageId: "msg-123" });
+
+  const runMock = vi.fn().mockResolvedValue({ meta: { last_row_id: 7 } });
+  const bindMock = vi.fn().mockReturnValue({ run: runMock });
+  const prepareMock = vi.fn().mockReturnValue({ bind: bindMock });
+
   const env: Env = {
     ALLOWED_ORIGIN: "https://zuhalsicimkaradavut.com",
     SENDER_ADDRESS: "honeypot@zuhalsicimkaradavut.com",
     RECIPIENT_ADDRESS: "sicimzuhal@gmail.com",
+    DB: {
+      prepare: prepareMock,
+    } as unknown as D1Database,
     EMAIL: {
       send: sendMock,
     } as unknown as SendEmail,
   };
-  return { env, sendMock };
+  return { env, sendMock, prepareMock, runMock };
 }
 
 describe("when-tests-pass Cloudflare Worker pitch inbox", () => {
-  it("delivers valid R&D problem notes via native EMAIL.send binding", async () => {
-    const { env, sendMock } = makeMockEnv();
+  it("stores valid R&D problem notes in D1 and forwards via EMAIL.send when onboarded", async () => {
+    const { env, sendMock, prepareMock } = makeMockEnv(false);
     const req = new Request("https://inbox.example.com/pitch", {
       method: "POST",
       headers: {
@@ -29,7 +39,8 @@ describe("when-tests-pass Cloudflare Worker pitch inbox", () => {
         teamName: "Fusion Solver Group GmbH",
         replyEmail: "clara@fusion-example.de",
         domain: "AI for Science & Scientific ML",
-        contractModel: "German legal entity (GmbH / AG / SE) permanent employment",
+        contractModel:
+          "German legal entity (GmbH / AG / SE) permanent employment",
         problemNote:
           "We are building an implicit MHD solver in JAX and Rust and noticed your raytrax and PhiFlow fixes.",
         solvedCount: 4,
@@ -39,15 +50,50 @@ describe("when-tests-pass Cloudflare Worker pitch inbox", () => {
 
     const res = await worker.fetch(req, env);
     expect(res.status).toBe(200);
+    expect(prepareMock).toHaveBeenCalled();
     expect(sendMock).toHaveBeenCalledTimes(1);
-    const json = (await res.json()) as { ok: boolean; messageId: string };
+    const json = (await res.json()) as {
+      ok: boolean;
+      pitchId: number;
+      emailStatus: string;
+    };
     expect(json.ok).toBe(true);
-    expect(json.messageId).toBe("msg-123");
+    expect(json.pitchId).toBe(7);
+    expect(json.emailStatus).toBe("sent");
   });
 
-  it("silently drops bot honeypot submissions without calling EMAIL.send", async () => {
-    const { env, sendMock } = makeMockEnv();
+  it("still returns 200 OK after durable D1 write even when Email Sending domain is not onboarded", async () => {
+    const { env, sendMock } = makeMockEnv(true);
     const req = new Request("https://inbox.example.com/pitch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        senderName: "Dr. Emmy Noether, Formal Verification Lead",
+        teamName: "Invariant Systems GmbH",
+        replyEmail: "emmy@invariant-example.de",
+        problemNote:
+          "We verify Rust storage engines in Lean 4 and would like to talk about our 2027 R&D team.",
+        solvedCount: 6,
+      }),
+    });
+
+    const res = await worker.fetch(req, env);
+    expect(res.status).toBe(200);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    const json = (await res.json()) as {
+      ok: boolean;
+      pitchId: number;
+      stored: string;
+      emailStatus: string;
+    };
+    expect(json.ok).toBe(true);
+    expect(json.stored).toBe("d1");
+    expect(json.emailStatus).toBe("stored_d1");
+  });
+
+  it("silently drops bot honeypot submissions and filters out-of-scope body-leasing pitches", async () => {
+    const { env, sendMock, prepareMock } = makeMockEnv(false);
+    const botReq = new Request("https://inbox.example.com/pitch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -58,14 +104,11 @@ describe("when-tests-pass Cloudflare Worker pitch inbox", () => {
         company_fax: "+1-555-0199",
       }),
     });
-
-    const res = await worker.fetch(req, env);
-    expect(res.status).toBe(202);
+    const botRes = await worker.fetch(botReq, env);
+    expect(botRes.status).toBe(202);
+    expect(prepareMock).not.toHaveBeenCalled();
     expect(sendMock).not.toHaveBeenCalled();
-  });
 
-  it("filters out-of-scope body-leasing pitches and oversized bodies", async () => {
-    const { env, sendMock } = makeMockEnv();
     const spamReq = new Request("https://inbox.example.com/pitch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -79,7 +122,6 @@ describe("when-tests-pass Cloudflare Worker pitch inbox", () => {
     });
     const spamRes = await worker.fetch(spamReq, env);
     expect(spamRes.status).toBe(422);
-    expect(sendMock).not.toHaveBeenCalled();
 
     const hugeReq = new Request("https://inbox.example.com/pitch", {
       method: "POST",

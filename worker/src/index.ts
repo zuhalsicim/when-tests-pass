@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Cloudflare Worker pitch inbox using native Email Sending binding (`env.EMAIL.send`).
+// Cloudflare Worker pitch inbox backed by durable EU D1 SQLite storage (`env.DB`) and native Email Sending (`env.EMAIL`).
 
 const MAX_BODY_BYTES = 16_384;
 
@@ -23,7 +23,10 @@ interface PitchPayload {
   readonly company_fax?: unknown;
 }
 
-function resolveCorsOrigin(requestOrigin: string | null, allowedOrigin: string): string {
+function resolveCorsOrigin(
+  requestOrigin: string | null,
+  allowedOrigin: string,
+): string {
   if (!requestOrigin) {
     return allowedOrigin;
   }
@@ -40,7 +43,7 @@ function resolveCorsOrigin(requestOrigin: string | null, allowedOrigin: string):
 function corsHeaders(origin: string): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -64,7 +67,10 @@ function jsonResponse(
 async function readBoundedUtf8Body(
   request: Request,
   maxBytes: number,
-): Promise<{ readonly ok: true; readonly text: string } | { readonly ok: false; readonly status: number }> {
+): Promise<
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly status: number }
+> {
   const declaredLen = request.headers.get("content-length");
   if (declaredLen !== null) {
     const parsedLen = Number(declaredLen);
@@ -138,10 +144,17 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse({ ok: true, service: "when-tests-pass-inbox" }, 200, origin);
+      return jsonResponse(
+        { ok: true, service: "when-tests-pass-inbox" },
+        200,
+        origin,
+      );
     }
 
-    if (request.method !== "POST" || (url.pathname !== "/" && url.pathname !== "/pitch")) {
+    if (
+      request.method !== "POST" ||
+      (url.pathname !== "/" && url.pathname !== "/pitch")
+    ) {
       return jsonResponse({ ok: false, error: "Not found" }, 404, origin);
     }
 
@@ -154,21 +167,32 @@ export default {
           requestId,
         }),
       );
-      return jsonResponse({ ok: false, error: "Payload exceeds 16 KB limit" }, bodyRead.status, origin);
+      return jsonResponse(
+        { ok: false, error: "Payload exceeds 16 KB limit" },
+        bodyRead.status,
+        origin,
+      );
     }
 
     let payload: PitchPayload;
     try {
       const parsed: unknown = JSON.parse(bodyRead.text);
       if (typeof parsed !== "object" || parsed === null) {
-        return jsonResponse({ ok: false, error: "Invalid JSON object" }, 400, origin);
+        return jsonResponse(
+          { ok: false, error: "Invalid JSON object" },
+          400,
+          origin,
+        );
       }
       payload = parsed as PitchPayload;
     } catch {
-      return jsonResponse({ ok: false, error: "Malformed JSON body" }, 400, origin);
+      return jsonResponse(
+        { ok: false, error: "Malformed JSON body" },
+        400,
+        origin,
+      );
     }
 
-    // Silent bot-trap drop
     const botTrap = cleanField(payload.company_fax, 128);
     if (botTrap.length > 0) {
       console.log(
@@ -184,8 +208,9 @@ export default {
     const senderName = cleanField(payload.senderName, 140);
     const teamName = cleanField(payload.teamName, 140);
     const replyEmail = cleanField(payload.replyEmail, 254);
-    const domain = cleanField(payload.domain, 180);
-    const contractModel = cleanField(payload.contractModel, 180);
+    const domain = cleanField(payload.domain, 180) || "Unspecified";
+    const contractModel =
+      cleanField(payload.contractModel, 180) || "Unspecified";
     const problemNote = cleanField(payload.problemNote, 4000);
     const solvedCount =
       typeof payload.solvedCount === "number" &&
@@ -195,11 +220,17 @@ export default {
         ? payload.solvedCount
         : 0;
 
-    if (!senderName || !teamName || !isPlausibleEmail(replyEmail) || problemNote.length < 15) {
+    if (
+      !senderName ||
+      !teamName ||
+      !isPlausibleEmail(replyEmail) ||
+      problemNote.length < 15
+    ) {
       return jsonResponse(
         {
           ok: false,
-          error: "Please include name, team, valid reply email, and a short technical note.",
+          error:
+            "Please include name, team, valid reply email, and a short technical note.",
         },
         400,
         origin,
@@ -226,13 +257,53 @@ export default {
       );
     }
 
+    // 1. Durable write into Western Europe Cloudflare D1 SQLite inbox
+    let pitchId = 0;
+    try {
+      const insertRes = await env.DB.prepare(
+        `INSERT INTO pitches (sender_name, team_name, reply_email, domain_track, contract_model, solved_count, problem_note, email_status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'stored')`,
+      )
+        .bind(
+          senderName,
+          teamName,
+          replyEmail,
+          domain,
+          contractModel,
+          solvedCount,
+          problemNote,
+        )
+        .run();
+      pitchId = Number(insertRes.meta.last_row_id ?? 0);
+    } catch (dbErr: unknown) {
+      const dbMsg = dbErr instanceof Error ? dbErr.message : "D1 write error";
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "d1_write_failed",
+          requestId,
+          error: dbMsg,
+        }),
+      );
+      return jsonResponse(
+        {
+          ok: false,
+          error: "Inbox storage unavailable; use direct mailto fallback.",
+        },
+        502,
+        origin,
+      );
+    }
+
+    // 2. Opportunistic native Email Sending forward when sending domain is onboarded
     const subject = `[When Tests Pass] ${teamName} (${String(solvedCount)}/8 solved)`;
     const textBody = [
+      `Pitch ID: ${String(pitchId)}`,
       `Sender: ${senderName}`,
       `Team / Organization: ${teamName}`,
       `Reply Email: ${replyEmail}`,
-      `Domain Track: ${domain || "Unspecified"}`,
-      `German Payroll Setup: ${contractModel || "Unspecified"}`,
+      `Domain Track: ${domain}`,
+      `German Payroll Setup: ${contractModel}`,
       `Deduction Cases Verified: ${String(solvedCount)} / 8`,
       "",
       "Problem / Role Note:",
@@ -242,15 +313,19 @@ export default {
     const htmlBody = [
       "<h2>When Tests Pass: Engineering Team Note</h2>",
       "<ul>",
+      `<li><strong>Pitch ID:</strong> ${String(pitchId)}</li>`,
       `<li><strong>Sender:</strong> ${escapeHtml(senderName)}</li>`,
       `<li><strong>Team:</strong> ${escapeHtml(teamName)}</li>`,
       `<li><strong>Reply Email:</strong> ${escapeHtml(replyEmail)}</li>`,
-      `<li><strong>Track:</strong> ${escapeHtml(domain || "Unspecified")}</li>`,
-      `<li><strong>German Payroll Setup:</strong> ${escapeHtml(contractModel || "Unspecified")}</li>`,
+      `<li><strong>Track:</strong> ${escapeHtml(domain)}</li>`,
+      `<li><strong>German Payroll Setup:</strong> ${escapeHtml(contractModel)}</li>`,
       `<li><strong>Cases Verified:</strong> ${String(solvedCount)} / 8</li>`,
       "</ul>",
       `<pre style="white-space:pre-wrap;font-family:monospace">${escapeHtml(problemNote)}</pre>`,
     ].join("\n");
+
+    let emailStatus = "stored_d1";
+    let messageId: string | undefined;
 
     try {
       const result = await env.EMAIL.send({
@@ -267,37 +342,49 @@ export default {
         text: textBody,
         html: htmlBody,
       });
+      emailStatus = "sent";
+      messageId = result.messageId;
 
+      await env.DB.prepare(
+        "UPDATE pitches SET email_status = ?1 WHERE id = ?2",
+      )
+        .bind(`sent:${result.messageId}`, pitchId)
+        .run();
+    } catch (emailErr: unknown) {
+      const errMsg =
+        emailErr instanceof Error ? emailErr.message : "email_not_onboarded";
       console.log(
         JSON.stringify({
           level: "info",
-          event: "pitch_delivered",
+          event: "pitch_stored_d1_email_skipped",
           requestId,
-          solvedCount,
-          messageId: result.messageId,
+          pitchId,
+          reason: errMsg,
         }),
-      );
-
-      return jsonResponse(
-        { ok: true, messageId: result.messageId },
-        200,
-        origin,
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Email send failed";
-      console.error(
-        JSON.stringify({
-          level: "error",
-          event: "email_send_error",
-          requestId,
-          error: message,
-        }),
-      );
-      return jsonResponse(
-        { ok: false, error: "Email delivery unavailable; use direct mailto fallback." },
-        502,
-        origin,
       );
     }
+
+    console.log(
+      JSON.stringify({
+        level: "info",
+        event: "pitch_accepted",
+        requestId,
+        pitchId,
+        solvedCount,
+        emailStatus,
+      }),
+    );
+
+    return jsonResponse(
+      {
+        ok: true,
+        pitchId,
+        stored: "d1",
+        emailStatus,
+        ...(messageId !== undefined ? { messageId } : {}),
+      },
+      200,
+      origin,
+    );
   },
 } satisfies ExportedHandler<Env>;
