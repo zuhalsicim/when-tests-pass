@@ -1,5 +1,9 @@
 # When Tests Pass
 
+<p align="center">
+  <img src="assets/overview.svg" alt="when-tests-pass overview diagram" width="100%">
+</p>
+
 **Interactive invariant-deduction mysteries, a Rust-to-WebAssembly diagnostic prober, and a reproducible soundness scorecard for bugs that slip past green CI.**
 
 Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)**
