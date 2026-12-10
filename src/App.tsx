@@ -121,6 +121,7 @@ export function App() {
 
   const cardOpened = solvedIds.length >= 2;
   const activeTab = route.tab;
+  const showTeamsTabInNav = cardOpened || activeTab === "teams";
 
   return (
     <div className="app-shell">
@@ -197,17 +198,17 @@ export function App() {
         >
           3. Soundness Scorecard
         </button>
-        <button
-          type="button"
-          className={`nav-tab ${activeTab === "teams" ? "active" : ""}`}
-          onClick={() => {
-            setActiveTab("teams");
-          }}
-        >
-          {cardOpened
-            ? "4. For R&D & Engineering Teams (Ready)"
-            : "4. For R&D & Engineering Teams"}
-        </button>
+        {showTeamsTabInNav ? (
+          <button
+            type="button"
+            className={`nav-tab ${activeTab === "teams" ? "active" : ""}`}
+            onClick={() => {
+              setActiveTab("teams");
+            }}
+          >
+            4. For R&amp;D &amp; Engineering Teams
+          </button>
+        ) : null}
       </nav>
 
       {cardOpened && activeTab !== "teams" ? (
@@ -279,7 +280,7 @@ export function App() {
               setActiveTab("teams");
             }}
           >
-            For R&amp;D Leads &amp; CTOs
+            About &amp; For R&amp;D Teams
           </button>
         </div>
       </footer>

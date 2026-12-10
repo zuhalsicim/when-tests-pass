@@ -5,12 +5,38 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "when-tests-pass"
 version = "0.1.0"
-description = "Counterexample probers and invariant scorecard for silent numerical, SQL 3VL, signed-zero, and PostgreSQL RLS bugs."
+description = "Counterexample probers and invariant scorecard for silent numerical, Python/JAX/PyTorch, SQL 3VL, signed-zero, and PostgreSQL RLS bugs."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Zuhal Karadavut", email = "sicimzuhal@gmail.com" }]
-keywords = ["scientific-computing", "floating-point", "sql", "formal-verification", "postgresql", "rls"]
+keywords = [
+  "scientific-computing",
+  "floating-point",
+  "sql",
+  "formal-verification",
+  "postgresql",
+  "rls",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Database",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Topic :: Security",
+  "Topic :: Software Development :: Testing",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://zuhalsicimkaradavut.com/when-tests-pass/"
+Repository = "https://github.com/zuhalsicim/when-tests-pass"
+Issues = "https://github.com/zuhalsicim/when-tests-pass/issues"
 
 [project.scripts]
 when-tests-pass = "when_tests_pass.cli:main"

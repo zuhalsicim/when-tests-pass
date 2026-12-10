@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from when_tests_pass.probers import (
+    audit_numerical_code,
     audit_postgres_rls,
     probe_float32_offset,
     probe_sql_equivalence,
@@ -23,7 +24,7 @@ from when_tests_pass.probers import (
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="when-tests-pass",
-        description="Probe silent numerical, SQL 3VL, signed-zero, and PostgreSQL RLS failure modes.",
+        description="Probe silent numerical, Python/JAX, SQL 3VL, signed-zero, and PostgreSQL RLS bugs.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -35,9 +36,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_float.add_argument("--delta", type=float, default=1e-5)
     p_float.add_argument("--json", action="store_true")
 
+    p_code = sub.add_parser(
+        "probe-code",
+        help="Scan Python, NumPy, JAX, or PyTorch numerical code for silent precision and JVP pitfalls.",
+    )
+    p_code.add_argument("--code", help="Inline Python/JAX/PyTorch snippet to scan.")
+    p_code.add_argument("--file", type=Path, help="Path to Python source file to scan.")
+    p_code.add_argument("--json", action="store_true")
+
     p_sql = sub.add_parser(
         "probe-sql",
-        help="Find Kleene 3VL or IEEE-754 signed-zero SQL counterexamples.",
+        help="Find Kleene 3VL, unnested COUNT(*), or IEEE-754 signed-zero SQL counterexamples.",
     )
     p_sql.add_argument("--query", default="not-in-vs-anti-join")
     p_sql.add_argument("--json", action="store_true")
@@ -74,6 +83,37 @@ def run(argv: Sequence[str] | None = None) -> int:
             )
         return 1 if rep.loss_percent >= 50.0 else 0
 
+    if args.command == "probe-code":
+        source = ""
+        if args.file is not None:
+            source = args.file.read_text(encoding="utf-8")
+        elif args.code is not None:
+            source = str(args.code)
+        else:
+            sys.stderr.write("Pass either --code or --file to probe-code.\n")
+            return 2
+        code_rep = audit_numerical_code(source)
+        if args.json:
+            sys.stdout.write(
+                json.dumps(
+                    {
+                        "safe": code_rep.safe,
+                        "findings": [asdict(f) for f in code_rep.findings],
+                        "recommended_fix": code_rep.recommended_fix,
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
+        else:
+            for finding in code_rep.findings:
+                sys.stdout.write(
+                    f"[{finding.severity.upper()}] {finding.code}: {finding.detail}\n"
+                )
+            if code_rep.safe:
+                sys.stdout.write("Numerical code scan clean.\n")
+        return 0 if code_rep.safe else 1
+
     if args.command == "probe-sql":
         sql_rep = probe_sql_equivalence(args.query)
         if args.json:
@@ -108,8 +148,10 @@ def run(argv: Sequence[str] | None = None) -> int:
                 + "\n"
             )
         else:
-            for f in rls_rep.findings:
-                sys.stdout.write(f"[{f.severity.upper()}] {f.code}: {f.detail}\n")
+            for rls_finding in rls_rep.findings:
+                sys.stdout.write(
+                    f"[{rls_finding.severity.upper()}] {rls_finding.code}: {rls_finding.detail}\n"
+                )
             if rls_rep.safe:
                 sys.stdout.write("RLS audit clean.\n")
         return 0 if rls_rep.safe else 1

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Zuhal Karadavut
 
-"""Pure-stdlib numerical, SQL three-valued logic, signed-zero, and PostgreSQL RLS invariant probers."""
+"""Pure-stdlib numerical, Python/JAX, SQL 3VL, signed-zero, and PostgreSQL RLS invariant probers."""
 
 from __future__ import annotations
 
@@ -77,6 +77,25 @@ def probe_float32_offset(background: float, delta: float) -> FloatProbeReport:
     )
 
 
+def _not_in_is_nullable(norm_sql: str) -> bool:
+    if norm_sql == "not-in-vs-anti-join":
+        return True
+    match = re.search(r"\bnot\s+in\s*\((.*)\)", norm_sql)
+    if not match:
+        return False
+    inner = match.group(1).strip()
+    if "select " in inner or inner.startswith("select"):
+        return "is not null" not in inner
+    if re.search(r"\bnull\b", inner):
+        return True
+    # Pure non-null numeric or string literal list such as (10, 20) or ('a', 'b') is sound.
+    literal_only = re.fullmatch(
+        r"(?:\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*,)*\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*",
+        inner,
+    )
+    return literal_only is None
+
+
 @dataclass(frozen=True)
 class SqlWitnessReport:
     pattern: str
@@ -87,10 +106,10 @@ class SqlWitnessReport:
 
 
 def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
-    """Detect minimal counterexample tables for common SQL rewrite and IEEE-754 float filter pitfalls."""
+    """Detect minimal counterexample tables for SQL rewrite and IEEE-754 float filter pitfalls."""
     norm = " ".join(sql_or_pattern.strip().lower().split())
 
-    if "not in" in norm or norm == "not-in-vs-anti-join":
+    if _not_in_is_nullable(norm):
         return SqlWitnessReport(
             pattern="not-in-vs-anti-join",
             sound=False,
@@ -107,9 +126,7 @@ def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
                 "INSERT INTO blocked VALUES (10), (NULL);\n"
                 "-- Query A (0 rows):\n"
                 "SELECT cust_id FROM orders WHERE cust_id NOT IN (SELECT cust_id FROM blocked);\n"
-                "-- Query B (1 row):\n"
-                "SELECT o.cust_id FROM orders o LEFT JOIN blocked b "
-                "ON o.cust_id = b.cust_id WHERE b.cust_id IS NULL;"
+                "-- Sound alternative (1 row): use NOT EXISTS or filter WHERE cust_id IS NOT NULL."
             ),
         )
 
@@ -131,7 +148,7 @@ def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
             ),
         )
 
-    if "-0.0" in norm or "topk" in norm or norm == "signed-zero-topk":
+    if "-0.0" in norm or "topk" in norm or "signbit" in norm or norm == "signed-zero-topk":
         return SqlWitnessReport(
             pattern="signed-zero-topk",
             sound=False,
@@ -152,14 +169,19 @@ def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
             ),
         )
 
-    if "coalesce" in norm or "!= " in norm or "<>" in norm or norm == "nullable-inequality":
+    has_unguarded_neq = (
+        ("!=" in norm or "<>" in norm)
+        and "is not null" not in norm
+        and "is distinct from" not in norm
+    )
+    if has_unguarded_neq or "coalesce(" in norm or norm == "nullable-inequality":
         return SqlWitnessReport(
             pattern="nullable-inequality",
             sound=False,
             broken_invariant="De Morgan / complement rewrite `NOT (a = b)` on nullable column",
             witness_description=(
                 "Row (a = 'active', b = NULL): neither `a = b` nor `a <> b` is TRUE in SQL WHERE; "
-                "both filter the row out."
+                "both filter the row out unless guarded by IS NOT NULL or IS DISTINCT FROM."
             ),
             reproducer_sql=(
                 "WITH t(a, b) AS (VALUES ('active', NULL))\n"
@@ -172,12 +194,116 @@ def probe_sql_equivalence(sql_or_pattern: str) -> SqlWitnessReport:
         pattern="custom-checked",
         sound=True,
         broken_invariant="No 3VL NULL, unnested COUNT(*), or signed-zero counterexample matched",
-        witness_description="Checked against NULL, empty LEFT JOIN groups, and [-0.0, +0.0] models.",
+        witness_description="Checked against NULL witnesses, empty LEFT JOIN groups, and [-0.0, +0.0].",
         reproducer_sql=(
-            "-- Add `IS NOT DISTINCT FROM` for NULL-safe equality "
-            "and avoid `NOT IN` over nullable subqueries."
+            "-- Guarded predicates (NOT EXISTS, IS NOT NULL, COUNT(joined_col), IS DISTINCT FROM) "
+            "passed bounded witness checks."
         ),
     )
+
+
+@dataclass(frozen=True)
+class CodeFinding:
+    code: str
+    severity: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class CodeAuditReport:
+    safe: bool
+    findings: list[CodeFinding]
+    recommended_fix: str
+
+
+def audit_numerical_code(source: str) -> CodeAuditReport:
+    """Scan Python, NumPy, JAX, or PyTorch numerical snippets for silent precision and autodiff traps."""
+    compact = re.sub(r"\s+", "", source)
+    lower = source.lower()
+    findings: list[CodeFinding] = []
+
+    if (
+        re.search(r"mean\([^)]*\*[^)]*\)-.*mean\(", compact)
+        or re.search(r"mean\([^)]*\*\*2\)-", compact)
+        or ("sum_sq" in lower and "-mean" in compact.lower())
+    ):
+        findings.append(
+            CodeFinding(
+                code="SINGLE_PASS_VARIANCE_CANCELLATION",
+                severity="critical",
+                detail=(
+                    "Single-pass `E[X^2] - E[X]^2` loses significance on shifted offsets "
+                    "(such as -1024 HU CT windows in float32); center `x - mean(x)` before squaring."
+                ),
+            )
+        )
+
+    has_raw_norm = bool(
+        re.search(r"(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2))", source)
+    )
+    has_safe_guard = any(tok in lower for tok in ("eps", "1e-", "where(", "safe_norm", "clamp"))
+    if has_raw_norm and not has_safe_guard:
+        findings.append(
+            CodeFinding(
+                code="UNSAFE_NORM_ZERO_GRADIENT",
+                severity="high",
+                detail=(
+                    "Euclidean norm `sqrt(sum(r**2))` produces `0/0 = NaN` reverse/forward-mode "
+                    "autodiff gradients at `r = 0`; use `jnp.where(r_sq > 0, jnp.sqrt(safe_r_sq), 0.0)`."
+                ),
+            )
+        )
+
+    if re.search(r"\blog\(\s*1(?:\.0)?\s*\+", source) or re.search(
+        r"\bexp\([^)]+\)\s*-\s*1(?:\.0)?\b", source
+    ):
+        findings.append(
+            CodeFinding(
+                code="SMALL_ARG_LOG1P_EXPM1_LOSS",
+                severity="medium",
+                detail=(
+                    "Evaluating `log(1 + x)` or `exp(x) - 1` directly cancels mantissa bits "
+                    "for `|x| << 1`; use `log1p(x)` and `expm1(x)`."
+                ),
+            )
+        )
+
+    if re.search(r"\b(?:axis|dim)\s*=\s*0\b", source) and any(
+        tok in lower for tok in ("norm", "xyz", "coord", "harm", "pos", "vec")
+    ):
+        findings.append(
+            CodeFinding(
+                code="LEADING_BATCH_AXIS_COLLAPSE",
+                severity="high",
+                detail=(
+                    "Reducing spatial vectors along `axis=0` / `dim=0` passes on 1D `(3,)` fixtures "
+                    "and silently mixes samples on batched `(B, N, 3)` inputs; reduce over `axis=-1`."
+                ),
+            )
+        )
+
+    if any(tok in lower for tok in ("float16", "bfloat16", "float32")) and (
+        "dt *" in lower or "dt*" in compact.lower() or "+=" in source
+    ):
+        findings.append(
+            CodeFinding(
+                code="LOW_PRECISION_STATE_ACCUMULATOR",
+                severity="high",
+                detail=(
+                    "Stepping `u + dt * rhs` directly in float16/bfloat16/float32 drops small tendencies "
+                    "when `|u| >> |dt * rhs|`; store perturbations around a reference or use float64."
+                ),
+            )
+        )
+
+    fix = (
+        "# Numerical invariant safeguards:\n"
+        "# 1. Centered variance: var = jnp.mean((x - jnp.mean(x, axis=-1, keepdims=True)) ** 2, axis=-1)\n"
+        "# 2. Autodiff-safe norm at r = 0: r2 = jnp.sum(r * r, axis=-1); "
+        "norm = jnp.where(r2 > 0, jnp.sqrt(jnp.where(r2 > 0, r2, 1.0)), 0.0)\n"
+        "# 3. Perturbation update: u_anom = u_anom + (dt * rhs)  # keep reference u_ref separate"
+    )
+    return CodeAuditReport(safe=len(findings) == 0, findings=findings, recommended_fix=fix)
 
 
 @dataclass(frozen=True)

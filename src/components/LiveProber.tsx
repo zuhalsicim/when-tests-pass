@@ -2,12 +2,17 @@
 import { useState } from "react";
 import {
   analyzeSqlRewrite,
+  auditNumericalCode,
   auditPostgresRlsDdl,
   type InvariantKernel,
 } from "../wasm/kernel.ts";
 import { MantissaBitStrip } from "./MysteryBench.tsx";
 
-type ProberSubtab = "float-frechet" | "sql-witness" | "postgres-rls";
+type ProberSubtab =
+  | "float-frechet"
+  | "python-jax"
+  | "sql-witness"
+  | "postgres-rls";
 
 export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
   const [subtab, setSubtab] = useState<ProberSubtab>("float-frechet");
@@ -18,6 +23,17 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
   const [pABps, setPABps] = useState<number>(7000);
   const [pBBps, setPBBps] = useState<number>(7000);
   const [jointBps, setJointBps] = useState<number>(2500);
+
+  // Python / JAX / PyTorch state
+  const [codeInput, setCodeInput] = useState<string>(
+    [
+      "def step_and_score(u_f32, rhs, dt, r_xyz, ct_win):",
+      "    var_win = jnp.mean(ct_win * ct_win) - jnp.mean(ct_win) ** 2",
+      "    norm_r = jnp.linalg.norm(r_xyz, axis=0)",
+      "    u_next = jnp.float32(u_f32) + dt * rhs",
+      "    return u_next, norm_r, var_win",
+    ].join("\n"),
+  );
 
   // SQL state
   const [sqlInput, setSqlInput] = useState<string>(
@@ -54,7 +70,10 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
     bgNum === 0 ? 0 : 0.05,
     deltaNum,
   );
-  const varRelErr = kernel.probeWindowVarianceRelErr(bgNum, Math.max(Math.abs(deltaNum), 0.05));
+  const varRelErr = kernel.probeWindowVarianceRelErr(
+    bgNum,
+    Math.max(Math.abs(deltaNum), 0.05),
+  );
   const frechetGapBps = kernel.probeFrechetIntervalGapBps(
     pABps,
     pBBps,
@@ -74,6 +93,7 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
     "    assert abs(float(u_next) - delta) / max(abs(delta), 1e-30) < 1e-2",
   ].join("\n");
 
+  const codeReport = auditNumericalCode(codeInput);
   const sqlReport = analyzeSqlRewrite(sqlInput);
   const rlsReport = auditPostgresRlsDdl(ddlInput);
 
@@ -101,8 +121,9 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
       </div>
 
       <p style={{ margin: "0 0 1rem", color: "var(--text-muted)" }}>
-        Test your own numerical state offsets, probability bounds, SQL rewrites,
-        or PostgreSQL multi-tenant migrations directly in the browser.
+        Test your own numerical state offsets, Python/JAX/PyTorch snippets,
+        probability bounds, SQL rewrites, or PostgreSQL multi-tenant migrations
+        directly in the browser.
       </p>
 
       <div className="subtabs" role="tablist" aria-label="Diagnostic probers">
@@ -120,13 +141,24 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
         <button
           type="button"
           role="tab"
+          aria-selected={subtab === "python-jax"}
+          className={`nav-tab ${subtab === "python-jax" ? "active" : ""}`}
+          onClick={() => {
+            setSubtab("python-jax");
+          }}
+        >
+          2. Python / JAX / PyTorch Code Scanner
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={subtab === "sql-witness"}
           className={`nav-tab ${subtab === "sql-witness" ? "active" : ""}`}
           onClick={() => {
             setSubtab("sql-witness");
           }}
         >
-          2. SQL 3VL &amp; Signed-Zero Witness Finder
+          3. SQL 3VL &amp; Signed-Zero Witness Finder
         </button>
         <button
           type="button"
@@ -137,7 +169,7 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
             setSubtab("postgres-rls");
           }}
         >
-          3. PostgreSQL RLS Migration Auditor
+          4. PostgreSQL RLS Migration Auditor
         </button>
       </div>
 
@@ -305,6 +337,87 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
         </div>
       ) : null}
 
+      {subtab === "python-jax" ? (
+        <div>
+          <div className="field-group" style={{ marginBottom: "0.9rem" }}>
+            <label htmlFor="jax-code-textarea">
+              Paste Python, NumPy, JAX, or PyTorch numerical code
+            </label>
+            <textarea
+              id="jax-code-textarea"
+              className="textarea-input"
+              value={codeInput}
+              onChange={(e) => {
+                setCodeInput(e.target.value);
+              }}
+            />
+          </div>
+
+          <div
+            className={`verdict-box ${codeReport.safe ? "verdict-solved" : "verdict-retry"}`}
+          >
+            <div
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "0.78rem",
+                marginBottom: "0.35rem",
+              }}
+            >
+              {codeReport.safe
+                ? "NUMERICAL & AUTODIFF SCAN CLEAN"
+                : `${String(codeReport.findings.length)} SILENT NUMERICAL / AUTODIFF TRAP(S) DETECTED`}
+            </div>
+            {codeReport.findings.length > 0 ? (
+              <ul className="clean-list">
+                {codeReport.findings.map((finding) => (
+                  <li key={finding.code}>
+                    <strong>
+                      [{finding.severity.toUpperCase()}] {finding.code}:
+                    </strong>{" "}
+                    {finding.detail}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p style={{ margin: 0, fontSize: "0.88rem" }}>
+                No single-pass variance cancellation, zero-norm NaN JVP,
+                small-argument log1p/expm1 loss, or leading-batch axis collapse
+                matched.
+              </p>
+            )}
+          </div>
+
+          <div className="field-group" style={{ marginTop: "0.9rem" }}>
+            <label>Invariant-Preserving Reference Patterns</label>
+            <pre className="code-block">
+              <code>{codeReport.recommendedFix}</code>
+            </pre>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void copyText("jax", codeReport.recommendedFix);
+                }}
+              >
+                {copiedTag === "jax"
+                  ? "Copied hardened pattern"
+                  : "Copy hardened JAX/NumPy pattern"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setCodeInput(codeReport.recommendedFix);
+                }}
+              >
+                Load hardened pattern into editor
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {subtab === "sql-witness" ? (
         <div>
           <div className="btn-row" style={{ marginBottom: "0.75rem" }}>
@@ -317,7 +430,7 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
                 );
               }}
             >
-              Preset: NOT IN vs Anti-Join
+              Preset: NOT IN Subquery
             </button>
             <button
               type="button"
@@ -352,6 +465,17 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
             >
               Preset: Nullable Inequality (&lt;&gt;)
             </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setSqlInput(
+                  "SELECT cust_id FROM orders WHERE NOT EXISTS (SELECT 1 FROM blocked b WHERE b.cust_id = orders.cust_id);",
+                );
+              }}
+            >
+              Preset: Sound NOT EXISTS
+            </button>
           </div>
 
           <div className="field-group" style={{ marginBottom: "0.9rem" }}>
@@ -379,7 +503,7 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
               }}
             >
               {sqlReport.sound
-                ? "BOUNDED CHECK CLEAN"
+                ? "BOUNDED CHECK SOUND"
                 : `COUNTEREXAMPLE FOUND (${sqlReport.pattern})`}
             </div>
             <p style={{ margin: "0 0 0.45rem", fontSize: "0.9rem" }}>

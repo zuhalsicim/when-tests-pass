@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from when_tests_pass import (
+    audit_numerical_code,
     audit_postgres_rls,
     probe_float32_offset,
     probe_sql_equivalence,
@@ -24,12 +25,21 @@ def test_float32_offset_detects_climate_stencil_underflow() -> None:
     assert "test_perturbation_state_preserves_tendency" in rep.pytest_snippet
 
 
-def test_sql_prober_constructs_null_and_signed_zero_counterexamples() -> None:
+def test_sql_prober_distinguishes_nullable_counterexamples_from_guarded_queries() -> None:
     null_rep = probe_sql_equivalence(
         "SELECT id FROM orders WHERE id NOT IN (SELECT id FROM blocked)"
     )
     assert not null_rep.sound
     assert "NULL" in null_rep.witness_description
+
+    # Non-null literal NOT IN and NOT NULL-guarded subqueries must NOT trigger false positives
+    assert probe_sql_equivalence("SELECT id FROM orders WHERE id NOT IN (10, 20)").sound
+    assert probe_sql_equivalence(
+        "SELECT id FROM orders WHERE id NOT IN (SELECT id FROM blocked WHERE id IS NOT NULL)"
+    ).sound
+    assert probe_sql_equivalence(
+        "SELECT id FROM events WHERE status <> 'archived' AND status IS NOT NULL"
+    ).sound
 
     zero_rep = probe_sql_equivalence("signed-zero-topk")
     assert not zero_rep.sound
@@ -40,9 +50,24 @@ def test_sql_prober_constructs_null_and_signed_zero_counterexamples() -> None:
     )
     assert not cnt_rep.sound
     assert cnt_rep.pattern == "left-join-count-star"
+    assert probe_sql_equivalence(
+        "SELECT c.id, COUNT(o.id) FROM customers c LEFT JOIN orders o ON c.id = o.id GROUP BY c.id"
+    ).sound
 
-    ok_rep = probe_sql_equivalence("SELECT id FROM orders WHERE id = 1")
-    assert ok_rep.sound
+
+def test_numerical_code_auditor_catches_jax_variance_norm_and_batch_axis_bugs() -> None:
+    buggy_jax = (
+        "var = jnp.mean(x * x) - jnp.mean(x) ** 2\n"
+        "norm_r = jnp.linalg.norm(r_xyz, axis=0)\n"
+        "u = jnp.float32(u) + dt * rhs\n"
+    )
+    rep = audit_numerical_code(buggy_jax)
+    assert not rep.safe
+    codes = {f.code for f in rep.findings}
+    assert "SINGLE_PASS_VARIANCE_CANCELLATION" in codes
+    assert "UNSAFE_NORM_ZERO_GRADIENT" in codes
+    assert "LEADING_BATCH_AXIS_COLLAPSE" in codes
+    assert "LOW_PRECISION_STATE_ACCUMULATOR" in codes
 
 
 def test_postgres_rls_auditor_catches_missing_force_and_with_check() -> None:
@@ -72,6 +97,9 @@ def test_cli_commands_and_exit_codes(
 ) -> None:
     assert run(["probe-float", "--background", "288.15", "--delta", "1e-5"]) == 1
     assert "100.00%" in capsys.readouterr().out
+
+    assert run(["probe-code", "--code", "v = jnp.mean(x * x) - jnp.mean(x) ** 2"]) == 1
+    assert "SINGLE_PASS_VARIANCE_CANCELLATION" in capsys.readouterr().out
 
     assert run(["probe-sql", "--query", "not-in-vs-anti-join", "--json"]) == 1
     payload = json.loads(capsys.readouterr().out)

@@ -20,8 +20,8 @@ Unit tests check points. Production breaks on invariants:
 `when-tests-pass` packages eight real investigations into:
 
 1. **Interactive Deduction Mysteries (Web UI):** Manipulate step sizes, background offsets, `RecordBatch` permutations, nullable witnesses, `ChunkStore` static replacements, Hounsfield windows, conformer batch shapes, and PostgreSQL connection roles, then deduce both the broken invariant and the concrete failure mechanism.
-2. **Live WASM Diagnostic Bench:** Paste your own `float32` state offsets, Frechet-Hoeffding marginal bounds, SQL rewrites, or PostgreSQL multi-tenant DDL migrations directly in the browser (backed by a compiled `2.8 KB` Rust WebAssembly kernel with `#[forbid(unsafe_code)]` on its core arithmetic and logic module).
-3. **Zero-Dependency Python 3.12+ CLI (`when_tests_pass`):** Run the same counterexample probers in CI or from your terminal with zero third-party runtime packages.
+2. **Live WASM Diagnostic Bench:** Paste your own `float32` state offsets, Python/NumPy/JAX/PyTorch numerical snippets, Frechet-Hoeffding marginal bounds, SQL rewrites, or PostgreSQL multi-tenant DDL migrations directly in the browser (backed by a compiled `2.8 KB` Rust WebAssembly kernel with `#[forbid(unsafe_code)]` on its core arithmetic and logic module).
+3. **Zero-Dependency Python 3.12+ CLI, Safe Rust CLI & Composite GitHub Action:** Run the same counterexample probers in CI or from your terminal.
 
 ---
 
@@ -36,22 +36,35 @@ uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass sco
 # Measure binary32 tendency loss on an offset state (exits non-zero when >= 50% of update vanishes)
 uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-float --background 288.15 --delta 1e-5
 
-# Construct a minimal SQL Kleene 3VL or signed-zero witness table
+# Scan Python, NumPy, JAX, or PyTorch numerical code for silent precision & autodiff traps
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-code --file path/to/solver.py
+
+# Construct a minimal SQL Kleene 3VL, unnested COUNT(*), or signed-zero witness table
 uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-sql --query "SELECT id FROM orders WHERE id NOT IN (SELECT id FROM blocked)"
 
-# Audit a PostgreSQL multi-tenant migration for missing FORCE RLS or WITH CHECK guards
+# Audit a PostgreSQL multi-tenant migration for missing FORCE RLS, WITH CHECK, or view security_invoker guards
 uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass audit-rls --file path/to/migration.sql
 ```
 
-### 2. Build & Test the Rust WebAssembly Kernel
+### 2. Install & Run the Safe Rust CLI (`when-tests-pass-rs`)
 
 ```bash
-cd crates/invariant-kernel
-cargo test
-cargo build --target wasm32-unknown-unknown --release
+cargo install --git https://github.com/zuhalsicim/when-tests-pass invariant-kernel
+when-tests-pass-rs scorecard
+when-tests-pass-rs probe-float 288.15 1e-5
+when-tests-pass-rs probe-variance -1024.0 0.05
 ```
 
-### 3. Run the Interactive Web Application Locally
+### 3. Use in GitHub Actions CI (`action.yml`)
+
+```yaml
+- uses: zuhalsicim/when-tests-pass@v0.1.0
+  with:
+    mode: audit-rls
+    file: migrations/001_tenants.sql
+```
+
+### 4. Run the Interactive Web Application Locally
 
 ```bash
 npm ci
@@ -65,19 +78,18 @@ npm run dev
 
 | Path | Purpose |
 | :--- | :--- |
-| `crates/invariant-kernel/` | Safe Rust invariant arithmetic, Kleene 3VL, signed-zero `total_cmp`, and Frechet interval kernel compiled to `public/invariant_kernel.wasm` |
-| `python/when_tests_pass/` | Zero-dependency Python 3.12+ CLI (`probe-float`, `probe-sql`, `audit-rls`, `scorecard`) typed with `mypy --strict` |
-| `src/` | React 19 + TypeScript 6 interactive deduction bench, live WASM diagnostic probers, scorecard, and R&D team brief |
-| `worker/` | Optional Cloudflare Worker (`send_email` native binding) for direct problem/role notes with bounded streaming body validation and bot filtering |
-| `scripts/verify-canon.mjs` | Enforces LF line endings and style/integrity invariants across all files |
+| `crates/invariant-kernel/` | Safe Rust CLI & WASM kernel (`offset_loss_pct`, `window_variance_rel_err`, Kleene 3VL, signed-zero `total_cmp`, Frechet bounds) |
+| `python/when_tests_pass/` | Zero-dependency Python 3.12+ CLI (`probe-float`, `probe-code`, `probe-sql`, `audit-rls`, `scorecard`) typed with `mypy --strict` |
+| `action.yml` | Composite GitHub Action for gating SQL migrations and numerical code in CI |
+| `src/` | React 19 + TypeScript 6 interactive deduction bench, live WASM diagnostic probers, and multi-domain scorecard |
+| `worker/` | Optional Cloudflare Worker (`send_email` native binding) for direct problem/role notes with bounded streaming body validation |
+| `scripts/verify-canon.mjs` | Enforces LF line endings, binary assets, and style/integrity invariants across all files |
 
 ---
 
 ## Author
 
 Built by **Zuhal Karadavut** ([zuhalsicimkaradavut.com](https://zuhalsicimkaradavut.com) | [GitHub `@zuhalsicim`](https://github.com/zuhalsicim) | [ORCID `0009-0008-0228-3282`](https://orcid.org/0009-0008-0228-3282)).
-
-If your team works on scientific computing, computational biology, medical or scientific imaging, formal verification and database internals, or security-by-design systems in Germany, open the **For R&D & Engineering Teams** tab inside the app.
 
 ## License
 

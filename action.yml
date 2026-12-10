@@ -1,0 +1,69 @@
+name: "When Tests Pass Invariant & RLS Guard"
+description: "Audit PostgreSQL RLS migrations, Python/JAX numerical code, float32 state offsets, or SQL 3VL rewrites in CI."
+author: "Zuhal Karadavut"
+
+branding:
+  icon: "shield"
+  color: "orange"
+
+inputs:
+  mode:
+    description: "Check mode: audit-rls, probe-code, probe-float, probe-sql, or scorecard."
+    required: false
+    default: "scorecard"
+  file:
+    description: "Path to SQL migration file (for audit-rls) or Python numerical file (for probe-code)."
+    required: false
+    default: ""
+  query:
+    description: "SQL query string (for probe-sql)."
+    required: false
+    default: ""
+  background:
+    description: "Background offset value for probe-float."
+    required: false
+    default: "288.15"
+  delta:
+    description: "Additive update delta for probe-float."
+    required: false
+    default: "1e-5"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+    - name: Run When Tests Pass Prober
+      shell: bash
+      env:
+        WTP_MODE: ${{ inputs.mode }}
+        WTP_FILE: ${{ inputs.file }}
+        WTP_QUERY: ${{ inputs.query }}
+        WTP_BG: ${{ inputs.background }}
+        WTP_DELTA: ${{ inputs.delta }}
+        PYTHONPATH: ${{ github.action_path }}/python
+      run: |
+        set -euo pipefail
+        case "$WTP_MODE" in
+          audit-rls)
+            python -m when_tests_pass audit-rls --file "$WTP_FILE"
+            ;;
+          probe-code)
+            python -m when_tests_pass probe-code --file "$WTP_FILE"
+            ;;
+          probe-float)
+            python -m when_tests_pass probe-float --background "$WTP_BG" --delta "$WTP_DELTA"
+            ;;
+          probe-sql)
+            python -m when_tests_pass probe-sql --query "$WTP_QUERY"
+            ;;
+          scorecard)
+            python -m when_tests_pass scorecard
+            ;;
+          *)
+            echo "Unknown mode: $WTP_MODE" >&2
+            exit 2
+            ;;
+        esac

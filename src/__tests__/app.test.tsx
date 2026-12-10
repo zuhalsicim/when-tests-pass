@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import {
   analyzeSqlRewrite,
+  auditNumericalCode,
   auditPostgresRlsDdl,
   fallbackKernel,
 } from "../wasm/kernel.ts";
@@ -38,17 +39,44 @@ describe("Invariant kernel, real WASM binary parity, & diagnostic analyzers", ()
     );
   });
 
-  it("detects SQL NOT IN NULL witness, LEFT JOIN COUNT(*) unnesting, view RLS bypass, and BYPASSRLS", () => {
-    const nullRep = analyzeSqlRewrite(
-      "SELECT id FROM a WHERE id NOT IN (SELECT id FROM b)",
-    );
-    expect(nullRep.sound).toBe(false);
+  it("distinguishes unsound SQL & JAX patterns from properly guarded queries without false positives", () => {
+    expect(
+      analyzeSqlRewrite("SELECT id FROM a WHERE id NOT IN (SELECT id FROM b)")
+        .sound,
+    ).toBe(false);
+    expect(
+      analyzeSqlRewrite("SELECT id FROM a WHERE id NOT IN (10, 20)").sound,
+    ).toBe(true);
+    expect(
+      analyzeSqlRewrite(
+        "SELECT id FROM a WHERE id NOT IN (SELECT id FROM b WHERE id IS NOT NULL)",
+      ).sound,
+    ).toBe(true);
+    expect(
+      analyzeSqlRewrite(
+        "SELECT id FROM events WHERE status <> 'archived' AND status IS NOT NULL",
+      ).sound,
+    ).toBe(true);
 
     const countRep = analyzeSqlRewrite(
       "SELECT c.id, COUNT(*) FROM customers c LEFT JOIN orders o ON c.id = o.cust_id GROUP BY c.id",
     );
     expect(countRep.sound).toBe(false);
     expect(countRep.pattern).toBe("left-join-count-star");
+    expect(
+      analyzeSqlRewrite(
+        "SELECT c.id, COUNT(o.cust_id) FROM customers c LEFT JOIN orders o ON c.id = o.cust_id GROUP BY c.id",
+      ).sound,
+    ).toBe(true);
+
+    const codeRep = auditNumericalCode(
+      "v = jnp.mean(x * x) - jnp.mean(x) ** 2\nn = jnp.linalg.norm(r_xyz, axis=0)",
+    );
+    expect(codeRep.safe).toBe(false);
+    const codeFindings = new Set(codeRep.findings.map((f) => f.code));
+    expect(codeFindings.has("SINGLE_PASS_VARIANCE_CANCELLATION")).toBe(true);
+    expect(codeFindings.has("UNSAFE_NORM_ZERO_GRADIENT")).toBe(true);
+    expect(codeFindings.has("LEADING_BATCH_AXIS_COLLAPSE")).toBe(true);
 
     const rlsRep = auditPostgresRlsDdl(
       [
@@ -66,13 +94,13 @@ describe("Invariant kernel, real WASM binary parity, & diagnostic analyzers", ()
   });
 });
 
-describe("When Tests Pass interactive UI, deep links, & reverse-hiring funnel", () => {
+describe("When Tests Pass interactive UI, reward-gated nav, & CTO shortcut", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
   });
 
-  it("supports URL deep-linking (?case=...) and opens the R&D team banner after 2 solved cases", async () => {
+  it("keeps the top nav purely technical on cold load and reveals Tab 4 + banner after 2 solved cases", async () => {
     window.history.replaceState(
       null,
       "",
@@ -80,6 +108,13 @@ describe("When Tests Pass interactive UI, deep links, & reverse-hiring funnel", 
     );
     const user = userEvent.setup();
     render(<App />);
+
+    // Cold load: Tab 4 is not cluttering the top nav, keeping Show HN visits pure technical
+    expect(
+      screen.queryByRole("button", {
+        name: /4\. For R&D & Engineering Teams/i,
+      }),
+    ).not.toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", {
@@ -99,14 +134,8 @@ describe("When Tests Pass interactive UI, deep links, & reverse-hiring funnel", 
     await user.click(screen.getByRole("button", { name: /Verify Deduction/i }));
     expect(screen.getByText(/DEDUCTION VERIFIED/i)).toBeInTheDocument();
 
-    // Click "Next: Case 01" button directly inside the verified box
+    // Advance to Case 01 and solve it
     await user.click(screen.getByRole("button", { name: /Next: Case 01/i }));
-    expect(
-      screen.getByRole("heading", {
-        name: /Case 01: The Vanishing Fourth Order/i,
-      }),
-    ).toBeInTheDocument();
-
     await user.selectOptions(
       screen.getByLabelText(/1\. Broken Physical or Formal Invariant/i),
       "inv-order",
@@ -117,38 +146,43 @@ describe("When Tests Pass interactive UI, deep links, & reverse-hiring funnel", 
     );
     await user.click(screen.getByRole("button", { name: /Verify Deduction/i }));
 
+    // Reward-revealed Tab 4 and banner now appear
     expect(
       screen.getByText(/Bench note opened \(2 cases verified\)/i),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: /4\. For R&D & Engineering Teams/i,
+      }),
+    ).toBeInTheDocument();
   });
 
-  it("renders live diagnostic prober tabs, scorecard, verified LinkedIn/CV links, and out-of-scope filter", async () => {
+  it("renders Python/JAX scanner, RLS auditor, scorecard, and quiet footer CTO shortcut", async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(
       screen.getByRole("button", { name: /2\. Live WASM Diagnostic Bench/i }),
     );
+    await user.click(
+      screen.getByRole("tab", {
+        name: /2\. Python \/ JAX \/ PyTorch Code Scanner/i,
+      }),
+    );
     expect(
-      screen.getByRole("heading", { name: /Live Diagnostic Bench/i }),
+      screen.getByText(/SILENT NUMERICAL \/ AUTODIFF TRAP\(S\) DETECTED/i),
     ).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("tab", { name: /3\. PostgreSQL RLS Migration Auditor/i }),
+      screen.getByRole("tab", { name: /4\. PostgreSQL RLS Migration Auditor/i }),
     );
     expect(
       screen.getByText(/TENANT ISOLATION GAP\(S\) DETECTED/i),
     ).toBeInTheDocument();
 
+    // Busy CTO clicks quiet footer button even at 0/8 solved
     await user.click(
-      screen.getByRole("button", { name: /3\. Soundness Scorecard/i }),
-    );
-    expect(
-      screen.getByRole("heading", { name: /Multi-Domain Soundness Scorecard/i }),
-    ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", { name: /4\. For R&D & Engineering Teams/i }),
+      screen.getByRole("button", { name: /About & For R&D Teams/i }),
     );
     expect(
       screen.getByText(

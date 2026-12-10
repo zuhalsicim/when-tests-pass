@@ -209,9 +209,29 @@ export interface SqlProbeResult {
   readonly reproducerSql: string;
 }
 
+function notInIsNullable(norm: string): boolean {
+  if (norm === "not-in-vs-anti-join") {
+    return true;
+  }
+  const match = /\bnot\s+in\s*\((.*)\)/.exec(norm);
+  if (!match?.[1]) {
+    return false;
+  }
+  const inner = match[1].trim().replace(/;$/, "").trim();
+  if (inner.includes("select ") || inner.startsWith("select")) {
+    return !inner.includes("is not null");
+  }
+  if (/\bnull\b/.test(inner)) {
+    return true;
+  }
+  const literalOnly =
+    /^(?:\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*,)*\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*$/;
+  return !literalOnly.test(inner);
+}
+
 export function analyzeSqlRewrite(input: string): SqlProbeResult {
   const norm = input.trim().toLowerCase().replace(/\s+/g, " ");
-  if (norm.includes("not in") || norm === "not-in-vs-anti-join") {
+  if (notInIsNullable(norm)) {
     return {
       pattern: "not-in-vs-anti-join",
       sound: false,
@@ -226,8 +246,7 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
         "INSERT INTO blocked VALUES (10), (NULL);",
         "-- Query A returns 0 rows:",
         "SELECT cust_id FROM orders WHERE cust_id NOT IN (SELECT cust_id FROM blocked);",
-        "-- Query B returns 1 row (42):",
-        "SELECT o.cust_id FROM orders o LEFT JOIN blocked b ON o.cust_id = b.cust_id WHERE b.cust_id IS NULL;",
+        "-- Sound alternative (1 row): use NOT EXISTS or filter WHERE cust_id IS NOT NULL.",
       ].join("\n"),
     };
   }
@@ -280,10 +299,14 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
     };
   }
 
+  const hasUnguardedNeq =
+    (norm.includes("<>") || norm.includes("!=")) &&
+    !norm.includes("is not null") &&
+    !norm.includes("is distinct from");
+
   if (
-    norm.includes("<>") ||
-    norm.includes("!=") ||
-    norm.includes("coalesce") ||
+    hasUnguardedNeq ||
+    norm.includes("coalesce(") ||
     norm === "nullable-inequality"
   ) {
     return {
@@ -292,7 +315,7 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
       brokenInvariant:
         "Complement predicate a <> b drops NULL rows instead of inverting a = b (law of excluded middle fails in 3VL)",
       witnessTable:
-        "Row (a = 'active', b = NULL): both a = b and a <> b evaluate to UNKNOWN, so WHERE filters the row out in both branches.",
+        "Row (a = 'active', b = NULL): both a = b and a <> b evaluate to UNKNOWN, so WHERE filters the row out unless guarded by IS NOT NULL or IS DISTINCT FROM.",
       reproducerSql: [
         "WITH t(a, b) AS (VALUES ('active', NULL))",
         "SELECT",
@@ -309,9 +332,110 @@ export function analyzeSqlRewrite(input: string): SqlProbeResult {
     brokenInvariant:
       "No Kleene NULL, unnested COUNT(*), or IEEE-754 signed-zero counterexample triggered in bounded witness patterns",
     witnessTable:
-      "Tested against nullable RHS sets, empty LEFT JOIN groups, [-0.0, +0.0] batch permutations, and complement predicates.",
+      "Guarded predicates (NOT EXISTS, IS NOT NULL, non-null constant lists, COUNT(joined_col), IS DISTINCT FROM) passed bounded checks.",
     reproducerSql:
-      "-- Prefer NOT EXISTS, COUNT(joined_pk), and IS DISTINCT FROM when columns are nullable.",
+      "-- Guarded predicates passed bounded NULL, empty-group, and signed-zero witness checks.",
+  };
+}
+
+export interface NumericalCodeFinding {
+  readonly code: string;
+  readonly severity: "critical" | "high" | "medium";
+  readonly detail: string;
+}
+
+export interface NumericalCodeAuditResult {
+  readonly safe: boolean;
+  readonly findings: readonly NumericalCodeFinding[];
+  readonly recommendedFix: string;
+}
+
+export function auditNumericalCode(source: string): NumericalCodeAuditResult {
+  const compact = source.replace(/\s+/g, "");
+  const lower = source.toLowerCase();
+  const findings: NumericalCodeFinding[] = [];
+
+  if (
+    /mean\([^)]*\*[^)]*\)-.*mean\(/i.test(compact) ||
+    /mean\([^)]*\*\*2\)-/i.test(compact) ||
+    (lower.includes("sum_sq") && compact.toLowerCase().includes("-mean"))
+  ) {
+    findings.push({
+      code: "SINGLE_PASS_VARIANCE_CANCELLATION",
+      severity: "critical",
+      detail:
+        "Single-pass E[X^2] - E[X]^2 loses significance on shifted offsets (such as -1024 HU CT windows in float32); subtract the window mean before squaring.",
+    });
+  }
+
+  const hasRawNorm = /(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2))/i.test(
+    source,
+  );
+  const hasSafeGuard = ["eps", "1e-", "where(", "safe_norm", "clamp"].some(
+    (tok) => lower.includes(tok),
+  );
+  if (hasRawNorm && !hasSafeGuard) {
+    findings.push({
+      code: "UNSAFE_NORM_ZERO_GRADIENT",
+      severity: "high",
+      detail:
+        "Euclidean norm sqrt(sum(r**2)) yields 0/0 = NaN JVP and VJP autodiff gradients at r = 0; guard zero vectors with jnp.where(r2 > 0, jnp.sqrt(jnp.where(r2 > 0, r2, 1.0)), 0.0).",
+    });
+  }
+
+  if (
+    /\blog\(\s*1(?:\.0)?\s*\+/.test(source) ||
+    /\bexp\([^)]+\)\s*-\s*1(?:\.0)?\b/.test(source)
+  ) {
+    findings.push({
+      code: "SMALL_ARG_LOG1P_EXPM1_LOSS",
+      severity: "medium",
+      detail:
+        "Evaluating log(1 + x) or exp(x) - 1 directly cancels mantissa bits when |x| << 1; replace with log1p(x) and expm1(x).",
+    });
+  }
+
+  if (
+    /\b(?:axis|dim)\s*=\s*0\b/.test(source) &&
+    ["norm", "xyz", "coord", "harm", "pos", "vec"].some((tok) =>
+      lower.includes(tok),
+    )
+  ) {
+    findings.push({
+      code: "LEADING_BATCH_AXIS_COLLAPSE",
+      severity: "high",
+      detail:
+        "Reducing spatial vectors along axis=0 or dim=0 passes on 1D (3,) test vectors and silently mixes samples on batched (B, N, 3) inputs; reduce over axis=-1.",
+    });
+  }
+
+  if (
+    ["float16", "bfloat16", "float32"].some((tok) => lower.includes(tok)) &&
+    (lower.includes("dt *") ||
+      compact.toLowerCase().includes("dt*") ||
+      source.includes("+="))
+  ) {
+    findings.push({
+      code: "LOW_PRECISION_STATE_ACCUMULATOR",
+      severity: "high",
+      detail:
+        "Stepping u + dt * rhs directly in float16/bfloat16/float32 drops small tendencies when |u| >> |dt * rhs|; store perturbations around a reference state or accumulate in float64.",
+    });
+  }
+
+  const recommendedFix = [
+    "# Invariant-preserving JAX / NumPy / PyTorch patterns:",
+    "centered = x - jnp.mean(x, axis=-1, keepdims=True)",
+    "var_x = jnp.mean(centered * centered, axis=-1)",
+    "r2 = jnp.sum(r_xyz * r_xyz, axis=-1)",
+    "norm_r = jnp.where(r2 > 0, jnp.sqrt(jnp.where(r2 > 0, r2, 1.0)), 0.0)",
+    "u_anom = u_anom + dt * rhs  # keep background reference profile u_ref separate",
+  ].join("\n");
+
+  return {
+    safe: findings.length === 0,
+    findings,
+    recommendedFix,
   };
 }
 
