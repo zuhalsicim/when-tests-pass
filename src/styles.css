@@ -1,20 +1,20 @@
 :root {
   color-scheme: dark;
-  --bg: #0b0f14;
-  --bg-elevated: #111720;
-  --bg-panel: #151d28;
-  --bg-code: #0d131b;
-  --border: #253243;
-  --border-strong: #374a62;
-  --text: #e8eef5;
-  --text-muted: #9aa9bc;
-  --text-dim: #6e7f94;
-  --accent: #e0a458;
-  --accent-soft: rgba(224, 164, 88, 0.14);
+  --bg: #0f1114;
+  --bg-elevated: #15191f;
+  --bg-panel: #1a2028;
+  --bg-code: #0c0e11;
+  --border: #28313c;
+  --border-strong: #394656;
+  --text: #eceae4;
+  --text-muted: #a6adb7;
+  --text-dim: #788290;
+  --accent: #d89b52;
+  --accent-soft: rgba(216, 155, 82, 0.14);
   --green: #33b873;
-  --green-soft: rgba(51, 184, 115, 0.14);
+  --green-soft: rgba(51, 184, 115, 0.13);
   --red: #e06055;
-  --red-soft: rgba(224, 96, 85, 0.15);
+  --red-soft: rgba(224, 96, 85, 0.14);
   --blue: #5ea4e6;
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
@@ -27,12 +27,17 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
-  background: radial-gradient(circle at 15% 0%, #141e2b 0%, var(--bg) 52%);
+  background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  line-height: 1.55;
+  line-height: 1.58;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -62,7 +67,10 @@ pre {
 .app-shell {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 1.75rem 1.25rem 4rem;
+  padding-top: max(1.75rem, env(safe-area-inset-top));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+  padding-bottom: max(4rem, calc(2.5rem + env(safe-area-inset-bottom)));
+  padding-left: max(1.25rem, env(safe-area-inset-left));
 }
 
 .topbar {
@@ -91,7 +99,6 @@ pre {
   height: 8px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 8px rgba(51, 184, 115, 0.7);
 }
 
 .brand-title {
@@ -108,6 +115,14 @@ pre {
   max-width: 68ch;
   color: var(--text-muted);
   font-size: 0.98rem;
+}
+
+.brand-guide {
+  margin: 0.55rem 0 0;
+  max-width: 68ch;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-family: var(--font-mono);
 }
 
 .topbar-meta {
@@ -163,7 +178,8 @@ pre {
 }
 
 .nav-tab {
-  padding: 0.62rem 1rem;
+  min-height: 42px;
+  padding: 0.58rem 1rem;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -193,9 +209,9 @@ pre {
   gap: 0.85rem;
   margin-bottom: 1.35rem;
   padding: 0.9rem 1.15rem;
-  border-radius: 10px;
-  border: 1px solid rgba(224, 164, 88, 0.5);
-  background: linear-gradient(90deg, rgba(224, 164, 88, 0.14), rgba(21, 29, 40, 0.9));
+  border-radius: 8px;
+  border: 1px solid rgba(216, 155, 82, 0.48);
+  background: var(--bg-panel);
 }
 
 .mystery-layout {
@@ -225,9 +241,10 @@ pre {
 }
 
 .case-item {
+  min-height: 44px;
   text-align: left;
   padding: 0.78rem 0.9rem;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   cursor: pointer;
@@ -468,12 +485,20 @@ pre {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  min-height: 42px;
   padding: 0.58rem 0.75rem;
   border-radius: 7px;
   border: 1px solid var(--border-strong);
   background: var(--bg-code);
   color: var(--text);
   font-size: 0.88rem;
+}
+
+input[type="range"] {
+  width: 100%;
+  min-height: 40px;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .textarea-input {
@@ -488,8 +513,9 @@ pre {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  padding: 0.6rem 1.05rem;
-  border-radius: 8px;
+  min-height: 42px;
+  padding: 0.55rem 0.95rem;
+  border-radius: 7px;
   border: 1px solid var(--border-strong);
   background: var(--bg-panel);
   color: var(--text);
@@ -585,7 +611,10 @@ pre {
 
 @media (max-width: 680px) {
   .app-shell {
-    padding: 1.15rem 0.85rem 3rem;
+    padding-top: max(1.1rem, env(safe-area-inset-top));
+    padding-right: max(0.85rem, env(safe-area-inset-right));
+    padding-bottom: max(3rem, calc(2rem + env(safe-area-inset-bottom)));
+    padding-left: max(0.85rem, env(safe-area-inset-left));
   }
   .panel {
     padding: 1rem;

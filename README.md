@@ -62,7 +62,7 @@ when-tests-pass-rs probe-variance -1024.0 0.05
 ### 3. Use in GitHub Actions CI (`action.yml`)
 
 ```yaml
-- uses: zuhalsicim/when-tests-pass@v0.1.1
+- uses: zuhalsicim/when-tests-pass@v1.0.0
   with:
     mode: audit-rls
     file: migrations/001_tenants.sql

@@ -12,3 +12,11 @@ if (rootEl) {
     </StrictMode>,
   );
 }
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Service worker registration is opportunistic on restricted origins.
+    });
+  });
+}

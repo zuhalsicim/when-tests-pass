@@ -37,6 +37,7 @@ const TEXT_EXTENSIONS = new Set([
   ".html",
   ".css",
   ".svg",
+  ".webmanifest",
 ]);
 
 const BANNED_PATTERNS = [
@@ -120,7 +121,13 @@ if (!teamContent.includes(CLOSING_LINE)) {
   failures.push("src/components/TeamHoneypot.tsx: missing canonical closing line");
 }
 
-for (const requiredAsset of ["public/invariant_kernel.wasm", "public/og-card.png"]) {
+for (const requiredAsset of [
+  "public/invariant_kernel.wasm",
+  "public/og-card.png",
+  "public/icon-192.png",
+  "public/icon-512.png",
+  "public/apple-touch-icon.png",
+]) {
   const assetPath = resolve(rootDir, requiredAsset);
   if (!existsSync(assetPath) || statSync(assetPath).size < 512) {
     failures.push(`${requiredAsset}: missing or unexpectedly small binary asset`);

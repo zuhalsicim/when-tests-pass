@@ -16,8 +16,8 @@ authors:
     given-names: Zuhal
     alias: zuhalsicim
     orcid: "https://orcid.org/0009-0008-0228-3282"
-version: "0.1.1"
-date-released: "2026-12-11"
+version: "1.0.0"
+date-released: "2026-12-20"
 repository-code: "https://github.com/zuhalsicim/when-tests-pass"
 url: "https://zuhalsicimkaradavut.com/when-tests-pass/"
 license: Apache-2.0

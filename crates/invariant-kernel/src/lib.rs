@@ -41,6 +41,9 @@ pub mod core {
 
     /// Percentage of a small additive state update `delta` lost when stored on top of `background` in IEEE-754 binary32.
     pub fn offset_loss_pct(background: f64, delta: f64) -> f64 {
+        if !background.is_finite() || !delta.is_finite() {
+            return 100.0;
+        }
         if delta == 0.0 {
             return 0.0;
         }
@@ -48,24 +51,33 @@ pub mod core {
         let d32 = delta as f32;
         let updated32 = bg32 + d32;
         let recovered = f64::from(updated32 - bg32);
+        if !recovered.is_finite() {
+            return 100.0;
+        }
         let rel_err = ((recovered - delta).abs() / delta.abs()).min(1.0);
         rel_err * 100.0
     }
 
     /// Surviving effective mantissa bits (0..=24) for an additive update `delta` on `background` in binary32.
     pub fn offset_effective_bits(background: f64, delta: f64) -> f64 {
+        if !background.is_finite() || !delta.is_finite() {
+            return 0.0;
+        }
         if delta == 0.0 {
             return 24.0;
         }
         let bg32 = background as f32;
         let d32 = delta as f32;
         let recovered = f64::from((bg32 + d32) - bg32);
+        if !recovered.is_finite() {
+            return 0.0;
+        }
         let rel_err = (recovered - delta).abs() / delta.abs();
+        if !rel_err.is_finite() || rel_err >= 1.0 {
+            return 0.0;
+        }
         if rel_err == 0.0 {
             return 24.0;
-        }
-        if rel_err >= 1.0 {
-            return 0.0;
         }
         (-rel_err.log2()).clamp(0.0, 24.0)
     }
@@ -73,19 +85,28 @@ pub mod core {
     /// Relative variance error (%) of naive single-pass float32 `E[X^2] - E[X]^2` on an offset window
     /// (such as -1024 HU CT air regions) compared against centered two-pass float64 variance.
     pub fn window_variance_rel_err(offset: f64, signal_amp: f64) -> f64 {
+        if !offset.is_finite() || !signal_amp.is_finite() {
+            return 100.0;
+        }
+        if signal_amp == 0.0 {
+            return 0.0;
+        }
         let pattern: [f64; 8] = [-1.5, -0.5, 0.5, 1.5, -1.0, 1.0, -0.25, 0.25];
         let n64 = pattern.len() as f64;
         let samples: [f64; 8] = pattern.map(|p| offset + signal_amp * p);
 
-        let mean64 = samples.iter().sum::<f64>() / n64;
-        let var64 = samples
+        // Exact translation-invariant reference variance Var(offset + amp * P) = amp^2 * Var(P)
+        let var64 = pattern
             .iter()
-            .map(|x| {
-                let d = *x - mean64;
+            .map(|p| {
+                let d = signal_amp * *p;
                 d * d
             })
             .sum::<f64>()
             / n64;
+        if !var64.is_finite() {
+            return 100.0;
+        }
         if var64 == 0.0 {
             return 0.0;
         }
@@ -100,6 +121,9 @@ pub mod core {
         }
         let mean32 = sum32 / n32;
         let naive_var32 = (sum_sq32 / n32) - (mean32 * mean32);
+        if !naive_var32.is_finite() {
+            return 100.0;
+        }
         ((f64::from(naive_var32) - var64).abs() / var64) * 100.0
     }
 
@@ -267,5 +291,15 @@ mod tests {
         assert_eq!(probe_frechet_interval_gap_bps(7000, 7000, 5000), 0);
         assert_eq!(probe_frechet_interval_gap_bps(7000, 7000, 2500), 1500);
         assert_eq!(probe_frechet_interval_gap_bps(7000, 7000, 8200), 1200);
+    }
+
+    #[test]
+    fn binary32_overflow_and_non_finite_inputs_never_produce_nan() {
+        assert_eq!(probe_offset_loss_pct(1.0e40, 1.0), 100.0);
+        assert_eq!(probe_offset_effective_bits(1.0e40, 1.0), 0.0);
+        assert_eq!(probe_offset_loss_pct(f64::NAN, 1.0e-5), 100.0);
+        assert_eq!(probe_offset_effective_bits(f64::INFINITY, 1.0e-5), 0.0);
+        assert_eq!(probe_window_variance_rel_err(-1.0e20, 1.0), 100.0);
+        assert_eq!(probe_window_variance_rel_err(f64::NAN, 0.05), 100.0);
     }
 }

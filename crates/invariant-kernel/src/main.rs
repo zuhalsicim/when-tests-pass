@@ -13,12 +13,13 @@ use invariant_kernel::core::{
 
 fn print_usage() {
     println!(
-        "when-tests-pass-rs 0.1.0\n\
+        "when-tests-pass-rs {}\n\
          Usage:\n  \
            when-tests-pass-rs probe-float <background> <delta>\n  \
            when-tests-pass-rs probe-variance <offset> <signal_amp>\n  \
            when-tests-pass-rs probe-frechet <p_a_bps> <p_b_bps> <claimed_joint_bps>\n  \
-           when-tests-pass-rs scorecard"
+           when-tests-pass-rs scorecard",
+        env!("CARGO_PKG_VERSION")
     );
 }
 

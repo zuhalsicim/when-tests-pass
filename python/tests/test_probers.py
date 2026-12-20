@@ -113,3 +113,55 @@ def test_cli_commands_and_exit_codes(
     assert run(["scorecard"]) == 0
     assert len(soundness_scorecard()) == 9
     capsys.readouterr()
+
+
+def test_float32_overflow_and_non_finite_inputs_fail_closed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    over = probe_float32_offset(1.0e40, 1.0)
+    assert over.loss_percent == 100.0
+    assert over.effective_bits == 0.0
+
+    nan_rep = probe_float32_offset(float("nan"), 1.0e-5)
+    assert nan_rep.loss_percent == 100.0
+    assert nan_rep.effective_bits == 0.0
+
+    assert run(["probe-float", "--background", "1e40", "--delta", "1.0"]) == 1
+    capsys.readouterr()
+
+
+def test_balanced_not_in_and_comment_stripping_prevent_false_negatives() -> None:
+    # Outer IS NOT NULL must not mask a nullable subquery inside NOT IN (...)
+    outer_guard = probe_sql_equivalence(
+        "SELECT id FROM orders WHERE (id NOT IN (SELECT cust_id FROM blocked)) AND (id IS NOT NULL)"
+    )
+    assert not outer_guard.sound
+    assert outer_guard.pattern == "not-in-vs-anti-join"
+
+    # Non-null literal NOT IN followed by another parenthesized predicate must remain sound
+    two_parens = probe_sql_equivalence(
+        "SELECT id FROM orders WHERE id NOT IN (10, 20) AND status IN ('open', 'paid')"
+    )
+    assert two_parens.sound
+
+    # Second NOT IN clause with nullable subquery must still be caught
+    second_clause = probe_sql_equivalence(
+        "SELECT id FROM orders WHERE status NOT IN ('void') AND id NOT IN (SELECT id FROM blocked)"
+    )
+    assert not second_clause.sound
+
+    # Commented-out safe guards must not silence numerical or RLS findings
+    commented_norm = audit_numerical_code(
+        "n = jnp.linalg.norm(r_xyz)  # TODO: add safe_norm with eps = 1e-8"
+    )
+    assert not commented_norm.safe
+    assert any(f.code == "UNSAFE_NORM_ZERO_GRADIENT" for f in commented_norm.findings)
+
+    commented_rls = audit_postgres_rls(
+        'CREATE UNLOGGED TABLE "app"."clinical-notes" (id uuid, tenant_id uuid);\n'
+        'ALTER TABLE "app"."clinical-notes" ENABLE ROW LEVEL SECURITY;\n'
+        '-- TODO: ALTER TABLE "app"."clinical-notes" FORCE ROW LEVEL SECURITY;\n'
+    )
+    assert not commented_rls.safe
+    assert any(f.code == "RLS_NOT_FORCED_FOR_OWNER" for f in commented_rls.findings)
+    assert "CREATE POLICY clinical_notes_tenant_isolation" in commented_rls.hardened_ddl

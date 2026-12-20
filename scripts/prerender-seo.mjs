@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Prerenders 8 static SEO HTML case pages, crawlable root fallback, sitemap.xml, and llms.txt into dist/.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = resolve(rootDir, "dist");
 const BASE_URL = "https://zuhalsicimkaradavut.com/when-tests-pass";
-const TODAY = "2026-12-10";
+const TODAY = "2026-12-20";
 
 const SEO_CASES = [
   {
@@ -228,7 +228,7 @@ function renderCasePage(c) {
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>${escapeHtml(c.seoTitle)} | When Tests Pass</title>
     <meta name="description" content="${escapeHtml(c.description)}" />
     <link rel="canonical" href="${canonical}" />
@@ -425,10 +425,28 @@ const llmsTxt = [
   "## CLI & CI Usage",
   "- Python CLI: `uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass scorecard`",
   "- Rust CLI: `cargo install --git https://github.com/zuhalsicim/when-tests-pass invariant-kernel && when-tests-pass-rs scorecard`",
-  "- GitHub Action: `uses: zuhalsicim/when-tests-pass@v0.1.0`",
+  "- GitHub Action: `uses: zuhalsicim/when-tests-pass@v1.0.0`",
   "",
 ].join("\n");
 writeFileSync(resolve(distDir, "llms.txt"), llmsTxt, "utf8");
+
+// 5. Enrich dist/sw.js precache manifest with compiled hashed assets for full offline support
+const swPath = resolve(distDir, "sw.js");
+const assetsDir = resolve(distDir, "assets");
+if (existsSync(swPath) && existsSync(assetsDir)) {
+  const assetEntries = readdirSync(assetsDir)
+    .filter((f) => f.endsWith(".js") || f.endsWith(".css"))
+    .sort()
+    .map((f) => `  "./assets/${f}",`);
+  if (assetEntries.length > 0) {
+    const swRaw = readFileSync(swPath, "utf8");
+    const updatedSw = swRaw.replace(
+      '  "./apple-touch-icon.png",',
+      `  "./apple-touch-icon.png",\n${assetEntries.join("\n")}`,
+    );
+    writeFileSync(swPath, updatedSw, "utf8");
+  }
+}
 
 console.log(
   `[prerender-seo] Generated ${String(SEO_CASES.length)} static SEO case pages, crawlable index.html, sitemap.xml, and llms.txt.`,

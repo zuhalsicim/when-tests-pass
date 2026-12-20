@@ -13,9 +13,112 @@ from dataclasses import dataclass
 
 def _to_f32(value: float) -> float:
     """Round a Python float64 to exact IEEE-754 binary32 and widen back."""
-    packed = struct.pack("<f", value)
+    if not math.isfinite(value):
+        return value
+    try:
+        packed = struct.pack("<f", value)
+    except OverflowError:
+        return math.copysign(math.inf, value)
     unpacked: tuple[float] = struct.unpack("<f", packed)
     return unpacked[0]
+
+
+def _strip_sql_comments(sql: str) -> str:
+    """Remove `--` line comments and `/* ... */` block comments outside single-quoted literals."""
+    out: list[str] = []
+    i = 0
+    n = len(sql)
+    in_quote = False
+    while i < n:
+        ch = sql[i]
+        if in_quote:
+            out.append(ch)
+            if ch == "'":
+                if i + 1 < n and sql[i + 1] == "'":
+                    out.append("'")
+                    i += 2
+                    continue
+                in_quote = False
+            i += 1
+            continue
+        if ch == "'":
+            in_quote = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "-" and i + 1 < n and sql[i + 1] == "-":
+            while i < n and sql[i] != "\n":
+                i += 1
+            out.append(" ")
+            continue
+        if ch == "/" and i + 1 < n and sql[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (sql[i] == "*" and sql[i + 1] == "/"):
+                i += 1
+            i = min(n, i + 2)
+            out.append(" ")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _strip_python_comments(source: str) -> str:
+    """Remove `#` line comments outside single- or double-quoted strings."""
+    lines: list[str] = []
+    for line in source.splitlines():
+        quote: str | None = None
+        idx = 0
+        limit = len(line)
+        while idx < limit:
+            ch = line[idx]
+            if quote is not None:
+                if ch == "\\":
+                    idx += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                idx += 1
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+                idx += 1
+                continue
+            if ch == "#":
+                line = line[:idx]
+                break
+            idx += 1
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _extract_not_in_clauses(norm_sql: str) -> list[str]:
+    """Extract balanced parenthesized expressions immediately following `NOT IN (`."""
+    clauses: list[str] = []
+    for match in re.finditer(r"\bnot\s+in\s*\(", norm_sql):
+        start = match.end()
+        depth = 1
+        i = start
+        in_quote = False
+        while i < len(norm_sql) and depth > 0:
+            ch = norm_sql[i]
+            if in_quote:
+                if ch == "'":
+                    if i + 1 < len(norm_sql) and norm_sql[i + 1] == "'":
+                        i += 2
+                        continue
+                    in_quote = False
+            elif ch == "'":
+                in_quote = True
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    clauses.append(norm_sql[start:i].strip())
+                    break
+            i += 1
+    return clauses
 
 
 @dataclass(frozen=True)
@@ -31,6 +134,16 @@ class FloatProbeReport:
 
 def probe_float32_offset(background: float, delta: float) -> FloatProbeReport:
     """Measure how much of an additive state update `delta` vanishes on top of `background` in binary32."""
+    if not math.isfinite(background) or not math.isfinite(delta):
+        return FloatProbeReport(
+            background=background,
+            delta=delta,
+            recovered_f32=0.0,
+            loss_percent=100.0,
+            effective_bits=0.0,
+            perturbation_loss_percent=100.0,
+            pytest_snippet="assert False, 'Non-finite background or delta'",
+        )
     if delta == 0.0:
         return FloatProbeReport(
             background=background,
@@ -45,7 +158,12 @@ def probe_float32_offset(background: float, delta: float) -> FloatProbeReport:
     d32 = _to_f32(delta)
     updated32 = _to_f32(bg32 + d32)
     recovered = updated32 - bg32
-    rel_err = min(abs(recovered - delta) / abs(delta), 1.0)
+    if not math.isfinite(recovered):
+        rel_err = 1.0
+        recovered = 0.0
+    else:
+        raw_err = abs(recovered - delta) / abs(delta)
+        rel_err = min(raw_err, 1.0) if math.isfinite(raw_err) else 1.0
     if rel_err == 0.0:
         eff_bits = 24.0
     elif rel_err >= 1.0:
@@ -55,7 +173,11 @@ def probe_float32_offset(background: float, delta: float) -> FloatProbeReport:
 
     local_bg = _to_f32(0.05 if background != 0.0 else 0.0)
     pert_rec = _to_f32(local_bg + d32) - local_bg
-    pert_err = min(abs(pert_rec - delta) / abs(delta), 1.0) * 100.0
+    if not math.isfinite(pert_rec):
+        pert_err = 100.0
+    else:
+        raw_pert = abs(pert_rec - delta) / abs(delta)
+        pert_err = (min(raw_pert, 1.0) if math.isfinite(raw_pert) else 1.0) * 100.0
 
     snippet = (
         "import numpy as np\n\n"
@@ -80,20 +202,23 @@ def probe_float32_offset(background: float, delta: float) -> FloatProbeReport:
 def _not_in_is_nullable(norm_sql: str) -> bool:
     if norm_sql == "not-in-vs-anti-join":
         return True
-    match = re.search(r"\bnot\s+in\s*\((.*)\)", norm_sql)
-    if not match:
+    clauses = _extract_not_in_clauses(norm_sql)
+    if not clauses:
         return False
-    inner = match.group(1).strip()
-    if "select " in inner or inner.startswith("select"):
-        return "is not null" not in inner
-    if re.search(r"\bnull\b", inner):
-        return True
-    # Pure non-null numeric or string literal list such as (10, 20) or ('a', 'b') is sound.
-    literal_only = re.fullmatch(
-        r"(?:\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*,)*\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*",
-        inner,
+    literal_pattern = re.compile(
+        r"(?:\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*,)*\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*"
     )
-    return literal_only is None
+    for inner in clauses:
+        if "select " in inner or inner.startswith("select"):
+            if "is not null" not in inner:
+                return True
+            continue
+        if re.search(r"\bnull\b", inner):
+            return True
+        # Pure non-null numeric or string literal list such as (10, 20) or ('a', 'b') is sound.
+        if literal_pattern.fullmatch(inner) is None:
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -218,8 +343,9 @@ class CodeAuditReport:
 
 def audit_numerical_code(source: str) -> CodeAuditReport:
     """Scan Python, NumPy, JAX, or PyTorch numerical snippets for silent precision and autodiff traps."""
-    compact = re.sub(r"\s+", "", source)
-    lower = source.lower()
+    stripped = _strip_python_comments(source)
+    compact = re.sub(r"\s+", "", stripped)
+    lower = stripped.lower()
     findings: list[CodeFinding] = []
 
     if (
@@ -239,7 +365,7 @@ def audit_numerical_code(source: str) -> CodeAuditReport:
         )
 
     has_raw_norm = bool(
-        re.search(r"(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2))", source)
+        re.search(r"(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2))", stripped)
     )
     has_safe_guard = any(tok in lower for tok in ("eps", "1e-", "where(", "safe_norm", "clamp"))
     if has_raw_norm and not has_safe_guard:
@@ -254,8 +380,8 @@ def audit_numerical_code(source: str) -> CodeAuditReport:
             )
         )
 
-    if re.search(r"\blog\(\s*1(?:\.0)?\s*\+", source) or re.search(
-        r"\bexp\([^)]+\)\s*-\s*1(?:\.0)?\b", source
+    if re.search(r"\blog\(\s*1(?:\.0)?\s*\+", stripped) or re.search(
+        r"\bexp\([^)]+\)\s*-\s*1(?:\.0)?\b", stripped
     ):
         findings.append(
             CodeFinding(
@@ -268,7 +394,7 @@ def audit_numerical_code(source: str) -> CodeAuditReport:
             )
         )
 
-    if re.search(r"\b(?:axis|dim)\s*=\s*0\b", source) and any(
+    if re.search(r"\b(?:axis|dim)\s*=\s*0\b", stripped) and any(
         tok in lower for tok in ("norm", "xyz", "coord", "harm", "pos", "vec")
     ):
         findings.append(
@@ -283,7 +409,7 @@ def audit_numerical_code(source: str) -> CodeAuditReport:
         )
 
     if any(tok in lower for tok in ("float16", "bfloat16", "float32")) and (
-        "dt *" in lower or "dt*" in compact.lower() or "+=" in source
+        "dt *" in lower or "dt*" in compact.lower() or "+=" in stripped
     ):
         findings.append(
             CodeFinding(
@@ -322,13 +448,15 @@ class RlsAuditReport:
 
 def audit_postgres_rls(ddl: str) -> RlsAuditReport:
     """Audit PostgreSQL multi-tenant migration SQL for common Row-Level Security bypass paths."""
-    upper = ddl.upper()
+    stripped = _strip_sql_comments(ddl)
+    upper = stripped.upper()
     compact = re.sub(r"\s+", "", upper)
     findings: list[RlsFinding] = []
 
+    ident = r'(?:"[^"]+"|[A-Za-z_][\w]*)'
     table_match = re.search(
-        r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w.]*)",
-        ddl,
+        rf"CREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?({ident}(?:\.{ident})?)",
+        stripped,
         re.IGNORECASE,
     )
     table_name = table_match.group(1) if table_match else "tenant_records"
@@ -394,7 +522,7 @@ def audit_postgres_rls(ddl: str) -> RlsAuditReport:
         )
 
     if (
-        re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b", ddl, re.IGNORECASE)
+        re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b", stripped, re.IGNORECASE)
         and "SECURITY_INVOKER=TRUE" not in compact
         and "SECURITY_INVOKER=ON" not in compact
     ):
@@ -409,8 +537,8 @@ def audit_postgres_rls(ddl: str) -> RlsAuditReport:
             )
         )
 
-    if re.search(r"\bBYPASSRLS\b", ddl, re.IGNORECASE) and not re.search(
-        r"\bNOBYPASSRLS\b", ddl, re.IGNORECASE
+    if re.search(r"\bBYPASSRLS\b", stripped, re.IGNORECASE) and not re.search(
+        r"\bNOBYPASSRLS\b", stripped, re.IGNORECASE
     ):
         findings.append(
             RlsFinding(
@@ -420,11 +548,12 @@ def audit_postgres_rls(ddl: str) -> RlsAuditReport:
             )
         )
 
-    short_table = table_name.split(".")[-1]
+    raw_short = table_name.split(".")[-1].strip('"')
+    safe_short = re.sub(r"[^A-Za-z0-9_]+", "_", raw_short).strip("_") or "tenant_records"
     hardened = (
         f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY;\n"
         f"ALTER TABLE {table_name} FORCE ROW LEVEL SECURITY;\n"
-        f"CREATE POLICY {short_table}_tenant_isolation ON {table_name}\n"
+        f"CREATE POLICY {safe_short}_tenant_isolation ON {table_name}\n"
         "  FOR ALL\n"
         "  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)\n"
         "  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);"

@@ -37,6 +37,22 @@ describe("Invariant kernel, real WASM binary parity, & diagnostic analyzers", ()
     expect(exp["probe_frechet_interval_gap_bps"]?.(7000, 7000, 2500)).toBe(
       1500,
     );
+
+    // Binary32 overflow & non-finite parity (never returns NaN)
+    expect(exp["probe_offset_loss_pct"]?.(1e40, 1.0)).toBe(100);
+    expect(fallbackKernel.probeOffsetLossPct(1e40, 1.0)).toBe(100);
+    expect(exp["probe_offset_effective_bits"]?.(1e40, 1.0)).toBe(0);
+    expect(fallbackKernel.probeOffsetEffectiveBits(1e40, 1.0)).toBe(0);
+    expect(exp["probe_window_variance_rel_err"]?.(-1e20, 1.0)).toBe(100);
+    expect(fallbackKernel.probeWindowVarianceRelErr(-1e20, 1.0)).toBe(100);
+    expect(fallbackKernel.probeOffsetLossPct(Number.NaN, 1e-5)).toBe(100);
+    expect(fallbackKernel.probeOffsetEffectiveBits(Number.POSITIVE_INFINITY, 1e-5)).toBe(0);
+    expect(
+      fallbackKernel.probeFrechetIntervalGapBps(Number.NaN, 7000, 2500),
+    ).toBe(exp["probe_frechet_interval_gap_bps"]?.(Number.NaN, 7000, 2500));
+    expect(
+      fallbackKernel.probeFrechetIntervalGapBps(Number.NaN, 7000, 2500),
+    ).toBe(2500);
   });
 
   it("distinguishes unsound SQL & JAX patterns from properly guarded queries without false positives", () => {
@@ -91,6 +107,34 @@ describe("Invariant kernel, real WASM binary parity, & diagnostic analyzers", ()
     expect(codes.has("RLS_NOT_FORCED_FOR_OWNER")).toBe(true);
     expect(codes.has("VIEW_WITHOUT_SECURITY_INVOKER")).toBe(true);
     expect(codes.has("ROLE_BYPASSRLS_GRANTED")).toBe(true);
+
+    // Balanced NOT IN and comment-stripping regression checks
+    expect(
+      analyzeSqlRewrite(
+        "SELECT id FROM orders WHERE (id NOT IN (SELECT cust_id FROM blocked)) AND (id IS NOT NULL)",
+      ).sound,
+    ).toBe(false);
+    expect(
+      analyzeSqlRewrite(
+        "SELECT id FROM orders WHERE id NOT IN (10, 20) AND status IN ('open', 'paid')",
+      ).sound,
+    ).toBe(true);
+    expect(
+      auditNumericalCode(
+        "n = jnp.linalg.norm(r_xyz)  # TODO: add safe_norm eps = 1e-8",
+      ).safe,
+    ).toBe(false);
+    const quotedRls = auditPostgresRlsDdl(
+      [
+        'CREATE UNLOGGED TABLE "app"."clinical-notes" (id uuid, tenant_id uuid);',
+        'ALTER TABLE "app"."clinical-notes" ENABLE ROW LEVEL SECURITY;',
+        '-- TODO: ALTER TABLE "app"."clinical-notes" FORCE ROW LEVEL SECURITY;',
+      ].join("\n"),
+    );
+    expect(quotedRls.safe).toBe(false);
+    expect(quotedRls.hardenedDdl).toContain(
+      "CREATE POLICY clinical_notes_tenant_isolation",
+    );
   });
 });
 
@@ -203,5 +247,32 @@ describe("When Tests Pass interactive UI, reward-gated nav, & CTO shortcut", () 
     expect(
       screen.getByText(/pass on LLM serving, generic RAG, CRUD SaaS/i),
     ).toBeInTheDocument();
+  });
+
+  it("keeps offline install button hidden until beforeinstallprompt fires", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(
+      screen.queryByRole("button", { name: /Install offline app/i }),
+    ).not.toBeInTheDocument();
+
+    let prompted = false;
+    const evt = new Event("beforeinstallprompt");
+    Object.defineProperty(evt, "prompt", {
+      value: () => {
+        prompted = true;
+        return Promise.resolve();
+      },
+    });
+    Object.defineProperty(evt, "userChoice", {
+      value: Promise.resolve({ outcome: "accepted" as const, platform: "web" }),
+    });
+    window.dispatchEvent(evt);
+
+    const installBtn = await screen.findByRole("button", {
+      name: /Install offline app/i,
+    });
+    await user.click(installBtn);
+    expect(prompted).toBe(true);
   });
 });

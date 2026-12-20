@@ -683,14 +683,14 @@ export function MysteryBench({
             <a
               className="btn"
               href={`./cases/${activeCase.id}/`}
-              style={{ padding: "0.28rem 0.65rem", fontSize: "0.76rem", textDecoration: "none" }}
+              style={{ fontSize: "0.78rem", textDecoration: "none" }}
             >
               Case Write-Up
             </a>
             <button
               type="button"
               className="btn"
-              style={{ padding: "0.28rem 0.65rem", fontSize: "0.76rem" }}
+              style={{ fontSize: "0.78rem" }}
               onClick={() => {
                 void handleCopyCaseLink();
               }}

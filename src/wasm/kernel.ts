@@ -50,9 +50,19 @@ function totalCmpF64(a: number, b: number): number {
   return 0;
 }
 
+function toWasmI32(x: number): number {
+  if (!Number.isFinite(x)) {
+    return 0;
+  }
+  return Math.trunc(x) | 0;
+}
+
 export const fallbackKernel: InvariantKernel = {
   source: "ts-ieee754",
   probeOffsetLossPct(background: number, delta: number): number {
+    if (!Number.isFinite(background) || !Number.isFinite(delta)) {
+      return 100;
+    }
     if (delta === 0) {
       return 0;
     }
@@ -60,35 +70,53 @@ export const fallbackKernel: InvariantKernel = {
     const d32 = Math.fround(delta);
     const updated32 = Math.fround(bg32 + d32);
     const recovered = Math.fround(updated32 - bg32);
-    const relErr = Math.min(Math.abs(recovered - delta) / Math.abs(delta), 1);
+    if (!Number.isFinite(recovered)) {
+      return 100;
+    }
+    const rawErr = Math.abs(recovered - delta) / Math.abs(delta);
+    const relErr = Number.isFinite(rawErr) ? Math.min(rawErr, 1) : 1;
     return relErr * 100;
   },
   probeOffsetEffectiveBits(background: number, delta: number): number {
+    if (!Number.isFinite(background) || !Number.isFinite(delta)) {
+      return 0;
+    }
     if (delta === 0) {
       return 24;
     }
     const bg32 = Math.fround(background);
     const d32 = Math.fround(delta);
     const recovered = Math.fround(Math.fround(bg32 + d32) - bg32);
+    if (!Number.isFinite(recovered)) {
+      return 0;
+    }
     const relErr = Math.abs(recovered - delta) / Math.abs(delta);
+    if (!Number.isFinite(relErr) || relErr >= 1) {
+      return 0;
+    }
     if (relErr === 0) {
       return 24;
-    }
-    if (relErr >= 1) {
-      return 0;
     }
     return Math.max(0, Math.min(24, -Math.log2(relErr)));
   },
   probeWindowVarianceRelErr(offset: number, signalAmp: number): number {
+    if (!Number.isFinite(offset) || !Number.isFinite(signalAmp)) {
+      return 100;
+    }
+    if (signalAmp === 0) {
+      return 0;
+    }
     const pattern = [-1.5, -0.5, 0.5, 1.5, -1.0, 1.0, -0.25, 0.25];
     const samples = pattern.map((p) => offset + signalAmp * p);
     const n = samples.length;
-    const mean64 = samples.reduce((acc, x) => acc + x, 0) / n;
     const var64 =
-      samples.reduce((acc, x) => {
-        const d = x - mean64;
+      pattern.reduce((acc, p) => {
+        const d = signalAmp * p;
         return acc + d * d;
       }, 0) / n;
+    if (!Number.isFinite(var64)) {
+      return 100;
+    }
     if (var64 === 0) {
       return 0;
     }
@@ -104,6 +132,9 @@ export const fallbackKernel: InvariantKernel = {
     const naiveVar32 = Math.fround(
       Math.fround(sumSq32 / n32) - Math.fround(mean32 * mean32),
     );
+    if (!Number.isFinite(naiveVar32)) {
+      return 100;
+    }
     return (Math.abs(naiveVar32 - var64) / var64) * 100;
   },
   probeKleeneNotInWitness(hasNullInRhs: number, probeVal: number): number {
@@ -145,9 +176,12 @@ export const fallbackKernel: InvariantKernel = {
     pBBps: number,
     claimedJointBps: number,
   ): number {
-    const a = Math.max(0, Math.min(10000, Math.trunc(pABps)));
-    const b = Math.max(0, Math.min(10000, Math.trunc(pBBps)));
-    const joint = Math.trunc(claimedJointBps);
+    const a = Math.max(0, Math.min(10000, toWasmI32(pABps)));
+    const b = Math.max(0, Math.min(10000, toWasmI32(pBBps)));
+    const joint = Math.max(
+      -1000000,
+      Math.min(1000000, toWasmI32(claimedJointBps)),
+    );
     const lower = Math.max(0, a + b - 10000);
     const upper = Math.min(a, b);
     if (joint < lower) {
@@ -209,24 +243,150 @@ export interface SqlProbeResult {
   readonly reproducerSql: string;
 }
 
+function stripSqlComments(sql: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const n = sql.length;
+  let inQuote = false;
+  while (i < n) {
+    const ch = sql[i] ?? "";
+    if (inQuote) {
+      out.push(ch);
+      if (ch === "'") {
+        if (i + 1 < n && sql[i + 1] === "'") {
+          out.push("'");
+          i += 2;
+          continue;
+        }
+        inQuote = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inQuote = true;
+      out.push(ch);
+      i += 1;
+      continue;
+    }
+    if (ch === "-" && i + 1 < n && sql[i + 1] === "-") {
+      while (i < n && sql[i] !== "\n") {
+        i += 1;
+      }
+      out.push(" ");
+      continue;
+    }
+    if (ch === "/" && i + 1 < n && sql[i + 1] === "*") {
+      i += 2;
+      while (i + 1 < n && !(sql[i] === "*" && sql[i + 1] === "/")) {
+        i += 1;
+      }
+      i = Math.min(n, i + 2);
+      out.push(" ");
+      continue;
+    }
+    out.push(ch);
+    i += 1;
+  }
+  return out.join("");
+}
+
+function stripPythonComments(source: string): string {
+  return source
+    .split(/\r?\n/)
+    .map((line) => {
+      let quote: string | null = null;
+      let idx = 0;
+      while (idx < line.length) {
+        const ch = line[idx] ?? "";
+        if (quote !== null) {
+          if (ch === "\\") {
+            idx += 2;
+            continue;
+          }
+          if (ch === quote) {
+            quote = null;
+          }
+          idx += 1;
+          continue;
+        }
+        if (ch === "'" || ch === '"') {
+          quote = ch;
+          idx += 1;
+          continue;
+        }
+        if (ch === "#") {
+          return line.slice(0, idx);
+        }
+        idx += 1;
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+function extractNotInClauses(norm: string): string[] {
+  const clauses: string[] = [];
+  const re = /\bnot\s+in\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(norm)) !== null) {
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let i = start;
+    let inQuote = false;
+    while (i < norm.length && depth > 0) {
+      const ch = norm[i] ?? "";
+      if (inQuote) {
+        if (ch === "'") {
+          if (i + 1 < norm.length && norm[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          inQuote = false;
+        }
+      } else if (ch === "'") {
+        inQuote = true;
+      } else if (ch === "(") {
+        depth += 1;
+      } else if (ch === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          clauses.push(norm.slice(start, i).trim());
+          break;
+        }
+      }
+      i += 1;
+    }
+  }
+  return clauses;
+}
+
 function notInIsNullable(norm: string): boolean {
   if (norm === "not-in-vs-anti-join") {
     return true;
   }
-  const match = /\bnot\s+in\s*\((.*)\)/.exec(norm);
-  if (!match?.[1]) {
+  const clauses = extractNotInClauses(norm);
+  if (clauses.length === 0) {
     return false;
-  }
-  const inner = match[1].trim().replace(/;$/, "").trim();
-  if (inner.includes("select ") || inner.startsWith("select")) {
-    return !inner.includes("is not null");
-  }
-  if (/\bnull\b/.test(inner)) {
-    return true;
   }
   const literalOnly =
     /^(?:\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*,)*\s*(?:-?\d+(?:\.\d+)?|'[^']*')\s*$/;
-  return !literalOnly.test(inner);
+  for (const rawInner of clauses) {
+    const inner = rawInner.replace(/;$/, "").trim();
+    if (inner.includes("select ") || inner.startsWith("select")) {
+      if (!inner.includes("is not null")) {
+        return true;
+      }
+      continue;
+    }
+    if (/\bnull\b/.test(inner)) {
+      return true;
+    }
+    if (!literalOnly.test(inner)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function analyzeSqlRewrite(input: string): SqlProbeResult {
@@ -351,8 +511,9 @@ export interface NumericalCodeAuditResult {
 }
 
 export function auditNumericalCode(source: string): NumericalCodeAuditResult {
-  const compact = source.replace(/\s+/g, "");
-  const lower = source.toLowerCase();
+  const stripped = stripPythonComments(source);
+  const compact = stripped.replace(/\s+/g, "");
+  const lower = stripped.toLowerCase();
   const findings: NumericalCodeFinding[] = [];
 
   if (
@@ -369,7 +530,7 @@ export function auditNumericalCode(source: string): NumericalCodeAuditResult {
   }
 
   const hasRawNorm = /(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2))/i.test(
-    source,
+    stripped,
   );
   const hasSafeGuard = ["eps", "1e-", "where(", "safe_norm", "clamp"].some(
     (tok) => lower.includes(tok),
@@ -384,8 +545,8 @@ export function auditNumericalCode(source: string): NumericalCodeAuditResult {
   }
 
   if (
-    /\blog\(\s*1(?:\.0)?\s*\+/.test(source) ||
-    /\bexp\([^)]+\)\s*-\s*1(?:\.0)?\b/.test(source)
+    /\blog\(\s*1(?:\.0)?\s*\+/.test(stripped) ||
+    /\bexp\([^)]+\)\s*-\s*1(?:\.0)?\b/.test(stripped)
   ) {
     findings.push({
       code: "SMALL_ARG_LOG1P_EXPM1_LOSS",
@@ -396,7 +557,7 @@ export function auditNumericalCode(source: string): NumericalCodeAuditResult {
   }
 
   if (
-    /\b(?:axis|dim)\s*=\s*0\b/.test(source) &&
+    /\b(?:axis|dim)\s*=\s*0\b/.test(stripped) &&
     ["norm", "xyz", "coord", "harm", "pos", "vec"].some((tok) =>
       lower.includes(tok),
     )
@@ -413,7 +574,7 @@ export function auditNumericalCode(source: string): NumericalCodeAuditResult {
     ["float16", "bfloat16", "float32"].some((tok) => lower.includes(tok)) &&
     (lower.includes("dt *") ||
       compact.toLowerCase().includes("dt*") ||
-      source.includes("+="))
+      stripped.includes("+="))
   ) {
     findings.push({
       code: "LOW_PRECISION_STATE_ACCUMULATOR",
@@ -453,10 +614,13 @@ export interface RlsAuditResult {
 }
 
 export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
-  const upper = ddl.toUpperCase();
+  const stripped = stripSqlComments(ddl);
+  const upper = stripped.toUpperCase();
   const compact = upper.replace(/\s+/g, "");
   const match =
-    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w.]*)/i.exec(ddl);
+    /CREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:"[^"]+"|[A-Za-z_]\w*)(?:\.(?:"[^"]+"|[A-Za-z_]\w*))?)/i.exec(
+      stripped,
+    );
   const tableName = match?.[1] ?? "tenant_records";
   const findings: RlsAuditFinding[] = [];
 
@@ -504,7 +668,7 @@ export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
   }
 
   if (
-    /CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b/i.test(ddl) &&
+    /CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\b/i.test(stripped) &&
     !compact.includes("SECURITY_INVOKER=TRUE") &&
     !compact.includes("SECURITY_INVOKER=ON")
   ) {
@@ -516,7 +680,7 @@ export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
     });
   }
 
-  if (/\bBYPASSRLS\b/i.test(ddl) && !/\bNOBYPASSRLS\b/i.test(ddl)) {
+  if (/\bBYPASSRLS\b/i.test(stripped) && !/\bNOBYPASSRLS\b/i.test(stripped)) {
     findings.push({
       code: "ROLE_BYPASSRLS_GRANTED",
       severity: "critical",
@@ -526,7 +690,12 @@ export function auditPostgresRlsDdl(ddl: string): RlsAuditResult {
   }
 
   const shortParts = tableName.split(".");
-  const shortName = shortParts[shortParts.length - 1] ?? "tenant_records";
+  const rawShort = (
+    shortParts[shortParts.length - 1] ?? "tenant_records"
+  ).replace(/^"+|"+$/g, "");
+  const shortName =
+    rawShort.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") ||
+    "tenant_records";
   const hardenedDdl = [
     `ALTER TABLE ${tableName} ENABLE ROW LEVEL SECURITY;`,
     `ALTER TABLE ${tableName} FORCE ROW LEVEL SECURITY;`,

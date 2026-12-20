@@ -13,6 +13,14 @@ import {
 
 export type ActiveTab = "mysteries" | "prober" | "scorecard" | "teams";
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  readonly userChoice: Promise<{
+    readonly outcome: "accepted" | "dismissed";
+    readonly platform: string;
+  }>;
+}
+
 const STORAGE_KEY = "wtp_solved_cases_v1";
 
 function readInitialRoute(): { tab: ActiveTab; caseId: string } {
@@ -67,6 +75,26 @@ export function App() {
   );
   const [kernel, setKernel] = useState<InvariantKernel>(fallbackKernel);
   const [solvedIds, setSolvedIds] = useState<string[]>(readInitialSolved);
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (event: Event) => {
+      if ("prompt" in event && typeof event.prompt === "function") {
+        event.preventDefault();
+        setInstallPrompt(event as BeforeInstallPromptEvent);
+      }
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +147,21 @@ export function App() {
     });
   };
 
+  const handleInstallClick = async () => {
+    if (!installPrompt) {
+      return;
+    }
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") {
+        setInstallPrompt(null);
+      }
+    } catch {
+      setInstallPrompt(null);
+    }
+  };
+
   const cardOpened = solvedIds.length >= 2;
   const activeTab = route.tab;
   const showTeamsTabInNav = cardOpened || activeTab === "teams";
@@ -137,6 +180,11 @@ export function App() {
             query engines, medical-imaging pipelines, and multi-tenant databases
             where CI stayed green while core invariants broke.
           </p>
+          <p className="brand-guide">
+            Select a case below, sweep its live WebAssembly probe until the
+            invariant breaks, and record both the violated law and root
+            mechanism.
+          </p>
         </div>
 
         <div className="topbar-meta">
@@ -149,20 +197,32 @@ export function App() {
             </span>
           </div>
           <div className="pill-row">
+            {installPrompt ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void handleInstallClick();
+                }}
+              >
+                Install offline app
+              </button>
+            ) : null}
             <a
               className="btn btn-primary"
               href="https://github.com/zuhalsicim/when-tests-pass"
               target="_blank"
               rel="noreferrer"
-              style={{ padding: "0.28rem 0.72rem", fontSize: "0.8rem", textDecoration: "none" }}
+              style={{ fontSize: "0.82rem", textDecoration: "none" }}
             >
               Source &amp; Star on GitHub
             </a>
             <a
+              className="btn"
               href="https://zuhalsicimkaradavut.com"
               target="_blank"
               rel="noreferrer"
-              style={{ fontSize: "0.82rem" }}
+              style={{ fontSize: "0.82rem", textDecoration: "none" }}
             >
               Zuhal Karadavut
             </a>
@@ -282,7 +342,7 @@ export function App() {
           <button
             type="button"
             className="btn"
-            style={{ padding: "0.3rem 0.7rem", fontSize: "0.78rem" }}
+            style={{ fontSize: "0.8rem" }}
             onClick={() => {
               setActiveTab("teams");
             }}
