@@ -124,6 +124,7 @@ if (!teamContent.includes(CLOSING_LINE)) {
 for (const requiredAsset of [
   "public/invariant_kernel.wasm",
   "public/og-card.png",
+  "public/mantissa-extinction.gif",
   "public/icon-192.png",
   "public/icon-512.png",
   "public/apple-touch-icon.png",

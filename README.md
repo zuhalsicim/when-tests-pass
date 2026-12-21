@@ -3,7 +3,7 @@
 **Eight real PDE, SQL, medical-imaging, and Rust bugs where every unit test stayed green while a core invariant broke.**
 
 <p align="center">
-  <a href="https://zuhalsicimkaradavut.com/when-tests-pass/"><img src="public/og-card.png" alt="When Tests Pass: eight real bugs where CI stayed green" width="100%"></a>
+  <a href="https://zuhalsicimkaradavut.com/when-tests-pass/"><img src="public/mantissa-extinction.gif" alt="When Tests Pass: watch 24 IEEE-754 float32 mantissa bits extinguish under state offsets" width="100%"></a>
 </p>
 
 **[Try the 8-bug quiz in your browser (Rust WASM, no signup)](https://zuhalsicimkaradavut.com/when-tests-pass/)** · [Hugging Face Space](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass) · [DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)
@@ -46,8 +46,11 @@ Unit tests check points. Production breaks on invariants:
 ```bash
 pip install git+https://github.com/zuhalsicim/when-tests-pass
 
-# Scan non-test .py and .sql files for numerical, autodiff, Kleene 3VL, and RLS traps
+# Scan non-test .py and .sql files inside an active project environment
 pytest --invariants
+
+# Or audit any external repository path without importing its dependencies or conftest.py
+pytest --invariants-only path/to/repo
 ```
 
 Use the `invariant_probe` fixture inside your unit tests to verify solver convergence order, binary32 tendency survival, and IEEE-754 signed-zero symmetry:
@@ -93,7 +96,7 @@ when-tests-pass-rs probe-variance -1024.0 0.05
 ### 4. Use in GitHub Actions CI (`action.yml`)
 
 ```yaml
-- uses: zuhalsicim/when-tests-pass@v1.1.0
+- uses: zuhalsicim/when-tests-pass@v1.1.1
   with:
     mode: audit-rls
     file: migrations/001_tenants.sql

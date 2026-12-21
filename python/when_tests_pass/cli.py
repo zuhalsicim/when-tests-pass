@@ -103,6 +103,46 @@ def run(argv: Sequence[str] | None = None) -> int:
         return 1 if rep.loss_percent >= 50.0 else 0
 
     if args.command == "probe-code":
+        if args.file is not None and args.file.is_dir():
+            dir_findings: list[dict[str, object]] = []
+            for py_path in sorted(args.file.rglob("*.py")):
+                if any(
+                    part in {".git", ".venv", "venv", "tests", "test", "node_modules", "build", "dist"}
+                    for part in py_path.parts
+                ):
+                    continue
+                if (
+                    py_path.name == "conftest.py"
+                    or py_path.name.startswith("test_")
+                    or py_path.name.endswith("_test.py")
+                ):
+                    continue
+                rep_item = audit_numerical_code(py_path.read_text(encoding="utf-8", errors="replace"))
+                if not rep_item.safe:
+                    dir_findings.append(
+                        {
+                            "file": str(py_path),
+                            "findings": [asdict(f) for f in rep_item.findings],
+                        }
+                    )
+            if args.json:
+                sys.stdout.write(
+                    json.dumps({"safe": len(dir_findings) == 0, "files": dir_findings}, indent=2) + "\n"
+                )
+            else:
+                for item in dir_findings:
+                    findings_list = item["findings"]
+                    if isinstance(findings_list, list):
+                        for f_dict in findings_list:
+                            if isinstance(f_dict, dict):
+                                sys.stdout.write(
+                                    f"{item['file']}: [{str(f_dict.get('severity', '')).upper()}] "
+                                    f"{f_dict.get('code')}: {f_dict.get('detail')}\n"
+                                )
+                if not dir_findings:
+                    sys.stdout.write("Numerical directory scan clean.\n")
+            return 0 if not dir_findings else 1
+
         source = ""
         if args.file is not None:
             source = args.file.read_text(encoding="utf-8")

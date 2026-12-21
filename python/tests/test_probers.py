@@ -274,3 +274,29 @@ def test_pytest_invariant_probe_fixture_and_cli_collection(
         check=False,
     )
     assert res_ok.returncode == 0
+
+    # `--invariants-only` must scan packages whose `__init__.py` imports uninstalled deps,
+    # and catch post-norm single-`where` NaN gradient traps (`safe_normalize` pattern).
+    uninstalled_pkg = tmp_path / "uninstalled_jax_pkg"
+    uninstalled_pkg.mkdir()
+    (uninstalled_pkg / "__init__.py").write_text(
+        "import nonexistent_gpu_dependency_xyz\n",
+        encoding="utf-8",
+    )
+    (uninstalled_pkg / "sphere.py").write_text(
+        "def bad_safe_normalize(x):\n"
+        "    norm = jnp.linalg.norm(x, axis=-1, keepdims=True)\n"
+        "    out = x / jnp.clip(norm, 1e-38)\n"
+        "    return jnp.where(x == 0, 1.0, out)\n",
+        encoding="utf-8",
+    )
+    res_only = subprocess.run(
+        [sys.executable, "-m", "pytest", "--invariants-only", str(uninstalled_pkg)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_only.returncode == 1
+    assert "UNSAFE_NORM_ZERO_GRADIENT" in res_only.stdout
+    assert "ModuleNotFoundError" not in res_only.stdout
+    assert run(["probe-code", "--file", str(uninstalled_pkg)]) == 1
