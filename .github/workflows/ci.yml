@@ -34,7 +34,7 @@ jobs:
       - run: cargo build --target wasm32-unknown-unknown --release
 
   python-cli:
-    name: Python ${{ matrix.python-version }} CLI & Pytest Plugin
+    name: Python ${{ matrix.python-version }} CLI
     runs-on: ubuntu-latest
     strategy:
       matrix:
