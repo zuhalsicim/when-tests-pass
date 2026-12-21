@@ -1,3 +1,4 @@
+// Copyright 2026 Zuhal Karadavut
 // SPDX-License-Identifier: Apache-2.0
 // Cloudflare Worker pitch inbox backed by durable EU D1 SQLite storage (`env.DB`) and native Email Sending (`env.EMAIL`).
 

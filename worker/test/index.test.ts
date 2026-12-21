@@ -1,3 +1,4 @@
+// Copyright 2026 Zuhal Karadavut
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";

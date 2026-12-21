@@ -1,3 +1,4 @@
+// Copyright 2026 Zuhal Karadavut
 // SPDX-License-Identifier: Apache-2.0
 // Enforces LF line endings, zero em-dashes, zero banned AI-isms, and exact verbatim public bio.
 

@@ -66,4 +66,4 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RET", "RUF"]
 strict = true
 python_version = "3.12"
 mypy_path = ["python"]
-files = ["python/when_tests_pass", "python/tests"]
+files = ["python/when_tests_pass", "python/tests", "examples", "scripts"]

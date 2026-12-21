@@ -1,0 +1,241 @@
+/* Copyright 2026 Zuhal Karadavut */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.mystery-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 920px) {
+  .mystery-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .topbar-meta {
+    align-items: flex-start;
+  }
+  .pill-row {
+    justify-content: flex-start;
+  }
+}
+
+.case-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.case-item {
+  min-height: 44px;
+  text-align: left;
+  padding: 0.78rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.case-item:hover {
+  border-color: var(--border-strong);
+}
+
+.case-item.selected {
+  border-color: var(--accent);
+  background: var(--bg-panel);
+}
+
+.case-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.case-item-title {
+  margin-top: 0.25rem;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.case-item-track {
+  margin-top: 0.18rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  padding: 1.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.panel-title {
+  margin: 0.2rem 0 0;
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  font-weight: 600;
+}
+
+.ci-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.ci-box {
+  padding: 0.8rem 0.95rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ci-box-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.ci-box-value {
+  margin-top: 0.28rem;
+  font-size: 0.88rem;
+}
+
+.code-block {
+  margin: 0.9rem 0;
+  padding: 0.95rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #d5e2f2;
+}
+
+.instrument-box {
+  margin: 1.1rem 0;
+  padding: 1rem 1.1rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+}
+
+.instrument-title {
+  margin: 0 0 0.65rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #f3c27e;
+}
+
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 0.8rem;
+}
+
+.control-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  min-width: min(100%, 210px);
+  flex: 1;
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 0.65rem;
+}
+
+.telemetry-card {
+  padding: 0.7rem 0.85rem;
+  border-radius: 8px;
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+}
+
+.telemetry-label {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}
+
+.telemetry-num {
+  margin-top: 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.bit-strip-wrap {
+  margin-top: 0.85rem;
+}
+
+.bit-strip-caption {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  margin-bottom: 0.32rem;
+}
+
+.bit-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.bit-cell {
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: rgba(224, 96, 85, 0.18);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.bit-cell.alive {
+  background: rgba(51, 184, 115, 0.72);
+  border-color: rgba(130, 227, 175, 0.85);
+}
+
+.plot-svg {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  margin-top: 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+}

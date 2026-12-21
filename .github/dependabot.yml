@@ -17,6 +17,12 @@ updates:
           - "eslint*"
           - "@eslint/*"
           - "typescript-eslint"
+      react-and-testing:
+        patterns:
+          - "react*"
+          - "@types/react*"
+          - "@testing-library/*"
+          - "jsdom"
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
@@ -29,11 +35,28 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      worker-tooling:
+        patterns:
+          - "wrangler*"
+          - "vitest*"
+          - "@cloudflare/*"
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       - dependency-name: "typescript"
         versions: [">= 6.1.0"]
+
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      python-tooling:
+        patterns:
+          - "*"
 
   - package-ecosystem: "cargo"
     directory: "/crates/invariant-kernel"
@@ -41,6 +64,10 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      cargo-deps:
+        patterns:
+          - "*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -48,3 +75,7 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"

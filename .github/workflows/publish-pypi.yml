@@ -29,6 +29,35 @@ jobs:
           name: python-package-distributions
           path: dist/
 
+  attest-release:
+    name: Attest provenance and upload release assets
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: python-package-distributions
+          path: dist/
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: "dist/*"
+      - name: Attach distributions and SHA256SUMS.txt to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" dist/* --clobber
+
   publish:
     name: Publish to PyPI
     needs: build

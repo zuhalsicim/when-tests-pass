@@ -1,3 +1,4 @@
+// Copyright 2026 Zuhal Karadavut
 // SPDX-License-Identifier: Apache-2.0
 import { useState } from "react";
 
@@ -97,7 +98,7 @@ const SCORECARD_ROWS: readonly LedgerEntry[] = [
     target: "Batched spherical harmonics JVP & proteomics precursor joins",
     greenSymptom: "Single-vector and ordered-MGF peptide fixtures pass",
     brokenInvariant:
-      "Leading batch dimensions mis-index harmonics; reordered spectra silently mismatch precursor m/z",
+      "Leading batch dimensions misindex harmonics; reordered spectra silently mismatch precursor m/z",
     method: "Leading-batch vmap equivalence & explicit spectrum-ID join checks",
     refLabel: "instadeepai/e3j#14 (merged)",
     refUrl: "https://github.com/instadeepai/e3j/pull/14",

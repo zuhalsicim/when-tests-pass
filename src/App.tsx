@@ -1,3 +1,4 @@
+// Copyright 2026 Zuhal Karadavut
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from "react";
 import { LiveProber } from "./components/LiveProber.tsx";
