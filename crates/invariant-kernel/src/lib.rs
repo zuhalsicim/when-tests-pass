@@ -209,32 +209,32 @@ pub mod core {
 /// Thin WebAssembly C-ABI symbol exports forwarding directly into the `#[forbid(unsafe_code)]` core module.
 #[allow(unsafe_code)]
 mod wasm_abi {
-    #[no_mangle]
+    #[unsafe(no_mangle)]
     pub extern "C" fn probe_offset_loss_pct(background: f64, delta: f64) -> f64 {
         crate::core::offset_loss_pct(background, delta)
     }
 
-    #[no_mangle]
+    #[unsafe(no_mangle)]
     pub extern "C" fn probe_offset_effective_bits(background: f64, delta: f64) -> f64 {
         crate::core::offset_effective_bits(background, delta)
     }
 
-    #[no_mangle]
+    #[unsafe(no_mangle)]
     pub extern "C" fn probe_window_variance_rel_err(offset: f64, signal_amp: f64) -> f64 {
         crate::core::window_variance_rel_err(offset, signal_amp)
     }
 
-    #[no_mangle]
+    #[unsafe(no_mangle)]
     pub extern "C" fn probe_kleene_not_in_witness(has_null_in_rhs: i32, probe_val: i32) -> i32 {
         crate::core::kleene_not_in_witness(has_null_in_rhs, probe_val)
     }
 
-    #[no_mangle]
+    #[unsafe(no_mangle)]
     pub extern "C" fn probe_ieee_topk_signed_zero_drop(batch_order: i32) -> i32 {
         crate::core::ieee_topk_signed_zero_drop(batch_order)
     }
 
-    #[no_mangle]
+    #[unsafe(no_mangle)]
     pub extern "C" fn probe_frechet_interval_gap_bps(
         p_a_bps: i32,
         p_b_bps: i32,

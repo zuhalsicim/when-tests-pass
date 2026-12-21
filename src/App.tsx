@@ -336,6 +336,14 @@ export function App() {
             rel="noreferrer"
           >
             github.com/zuhalsicim/when-tests-pass
+          </a>{" "}
+          |{" "}
+          <a
+            href="https://github.com/zuhalsicim/when-tests-pass/issues/new?template=submit_silent_bug.yml"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Submit a Silent Bug
           </a>
         </div>
         <div>

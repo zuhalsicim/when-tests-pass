@@ -177,6 +177,12 @@ describe("When Tests Pass interactive UI, reward-gated nav, & CTO shortcut", () 
     );
     await user.click(screen.getByRole("button", { name: /Verify Deduction/i }));
     expect(screen.getByText(/DEDUCTION VERIFIED/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Share Score \(1\/8\)/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Copy Snippet/i }),
+    ).toBeInTheDocument();
 
     // Advance to Case 01 and solve it
     await user.click(screen.getByRole("button", { name: /Next: Case 01/i }));

@@ -595,6 +595,8 @@ export function MysteryBench({
     Record<string, "solved" | "mismatch" | undefined>
   >({});
   const [copiedCaseId, setCopiedCaseId] = useState<string>("");
+  const [copiedSnippetId, setCopiedSnippetId] = useState<string>("");
+  const [copiedScore, setCopiedScore] = useState<boolean>(false);
 
   const activeCase =
     MYSTERY_CASES.find((c) => c.id === selectedCaseId) ?? MYSTERY_CASES[0];
@@ -636,6 +638,27 @@ export function MysteryBench({
       setCopiedCaseId(activeCase.id);
     } catch {
       setCopiedCaseId("");
+    }
+  };
+
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(activeCase.codeSnippet);
+      setCopiedSnippetId(activeCase.id);
+    } catch {
+      setCopiedSnippetId("");
+    }
+  };
+
+  const shareScoreText = `I verified ${String(solvedIds.length)}/${String(MYSTERY_CASES.length)} green-CI silent bugs in When Tests Pass (PDEs, float32, Arrow signed-zero, Kleene SQL, PostgreSQL RLS): https://zuhalsicimkaradavut.com/when-tests-pass/`;
+  const postScoreXUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(shareScoreText)}`;
+
+  const handleCopyScore = async () => {
+    try {
+      await navigator.clipboard.writeText(shareScoreText);
+      setCopiedScore(true);
+    } catch {
+      setCopiedScore(false);
     }
   };
 
@@ -687,6 +710,18 @@ export function MysteryBench({
             >
               Case Write-Up
             </a>
+            <button
+              type="button"
+              className="btn"
+              style={{ fontSize: "0.78rem" }}
+              onClick={() => {
+                void handleCopySnippet();
+              }}
+            >
+              {copiedSnippetId === activeCase.id
+                ? "Copied snippet"
+                : "Copy Snippet"}
+            </button>
             <button
               type="button"
               className="btn"
@@ -853,6 +888,36 @@ export function MysteryBench({
                       {link.label}
                     </a>
                   ))}
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: "0.78rem" }}
+                    onClick={() => {
+                      void handleCopyScore();
+                    }}
+                  >
+                    {copiedScore
+                      ? "Copied score"
+                      : `Share Score (${String(solvedIds.length)}/${String(MYSTERY_CASES.length)})`}
+                  </button>
+                  <a
+                    className="btn"
+                    href={postScoreXUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: "0.78rem", textDecoration: "none" }}
+                  >
+                    Post Score to X
+                  </a>
+                  <a
+                    className="btn"
+                    href="https://github.com/zuhalsicim/when-tests-pass/issues/new?template=submit_silent_bug.yml"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: "0.78rem", textDecoration: "none" }}
+                  >
+                    Submit a Silent Bug
+                  </a>
                 </div>
                 {nextUnsolved ? (
                   <button
