@@ -5,8 +5,8 @@ title: "When Tests Pass: Interactive Invariant Deduction Mysteries, WASM Counter
 abstract: >-
   Eight real engineering investigations where unit tests and aggregate metrics stayed green while
   physical, numerical, formal, or multi-tenant invariants broke, paired with a safe Rust and
-  WebAssembly counterexample kernel (invariant-kernel), a zero-dependency Python 3.12+ CLI
-  (when-tests-pass), a composite GitHub Action for gating numerical solvers and PostgreSQL
+  WebAssembly counterexample kernel (invariant-kernel), a zero-dependency Python 3.10+ CLI and
+  pytest --invariants plugin (when-tests-pass), a composite GitHub Action for gating numerical solvers and PostgreSQL
   Row-Level Security migrations, and a reproducible soundness scorecard across Runge-Kutta fluid
   integrators, binary32 stencil absorption, quantized conservation surrogates, columnar TopK
   signed-zero pruning, Kleene three-valued SQL anti-joins, volumetric CT registration variance,
@@ -16,8 +16,8 @@ authors:
     given-names: Zuhal
     alias: zuhalsicim
     orcid: "https://orcid.org/0009-0008-0228-3282"
-version: "1.0.0"
-date-released: "2026-12-20"
+version: "1.1.0"
+date-released: "2026-12-21"
 repository-code: "https://github.com/zuhalsicim/when-tests-pass"
 url: "https://zuhalsicimkaradavut.com/when-tests-pass/"
 license: Apache-2.0

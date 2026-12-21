@@ -8,7 +8,7 @@ branding:
 
 inputs:
   mode:
-    description: "Check mode: audit-rls, probe-code, probe-float, probe-sql, or scorecard."
+    description: "Check mode: audit-rls, probe-code, probe-float, probe-order, probe-sql, or scorecard."
     required: false
     default: "scorecard"
   file:
@@ -27,12 +27,24 @@ inputs:
     description: "Additive update delta for probe-float."
     required: false
     default: "1e-5"
+  steps:
+    description: "Comma-separated step sizes for probe-order (e.g. 0.1,0.05,0.025)."
+    required: false
+    default: "0.1,0.05,0.025"
+  errors:
+    description: "Comma-separated errors for probe-order (e.g. 8e-5,5e-6,3.125e-7)."
+    required: false
+    default: ""
+  expected-order:
+    description: "Expected convergence order for probe-order."
+    required: false
+    default: "4.0"
 
 runs:
   using: "composite"
   steps:
     - name: Set up Python 3.12
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"
     - name: Run When Tests Pass Prober
@@ -43,6 +55,9 @@ runs:
         WTP_QUERY: ${{ inputs.query }}
         WTP_BG: ${{ inputs.background }}
         WTP_DELTA: ${{ inputs.delta }}
+        WTP_STEPS: ${{ inputs.steps }}
+        WTP_ERRORS: ${{ inputs.errors }}
+        WTP_ORDER: ${{ inputs.expected-order }}
         PYTHONPATH: ${{ github.action_path }}/python
       run: |
         set -euo pipefail
@@ -55,6 +70,9 @@ runs:
             ;;
           probe-float)
             python -m when_tests_pass probe-float --background "$WTP_BG" --delta "$WTP_DELTA"
+            ;;
+          probe-order)
+            python -m when_tests_pass probe-order --steps "$WTP_STEPS" --errors "$WTP_ERRORS" --expected-order "$WTP_ORDER"
             ;;
           probe-sql)
             python -m when_tests_pass probe-sql --query "$WTP_QUERY"

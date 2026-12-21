@@ -34,18 +34,22 @@ jobs:
       - run: cargo build --target wasm32-unknown-unknown --release
 
   python-cli:
-    name: Python 3.12 CLI
+    name: Python ${{ matrix.python-version }} CLI & Pytest Plugin
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip ruff mypy pytest
       - run: python -m pip install -e .
       - run: ruff check python
       - run: mypy --strict python
       - run: pytest python/tests -q
+      - run: pytest --invariants python/when_tests_pass -q
 
   web-and-canon:
     name: Web App & Canon Hygiene

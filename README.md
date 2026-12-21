@@ -9,7 +9,9 @@
 **[Try the 8-bug quiz in your browser (Rust WASM, no signup)](https://zuhalsicimkaradavut.com/when-tests-pass/)** · [Hugging Face Space](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass) · [DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)
 
 ```bash
+# Zero-dependency CLI scorecard or drop-in pytest plugin (Python 3.10+)
 uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass scorecard
+pip install git+https://github.com/zuhalsicim/when-tests-pass && pytest --invariants
 ```
 
 ---
@@ -32,14 +34,32 @@ Unit tests check points. Production breaks on invariants:
 `when-tests-pass` packages eight real investigations into:
 
 1. **Interactive Deduction Mysteries (Web UI):** Manipulate step sizes, background offsets, `RecordBatch` permutations, nullable witnesses, `ChunkStore` static replacements, Hounsfield windows, conformer batch shapes, and PostgreSQL connection roles, then deduce both the broken invariant and the concrete failure mechanism.
-2. **Live WASM Diagnostic Bench:** Paste your own `float32` state offsets, Python/NumPy/JAX/PyTorch numerical snippets, Frechet-Hoeffding marginal bounds, SQL rewrites, or PostgreSQL multi-tenant DDL migrations directly in the browser (backed by a compiled `2.8 KB` Rust WebAssembly kernel with `#[forbid(unsafe_code)]` on its core arithmetic and logic module).
-3. **Zero-Dependency Python 3.12+ CLI, Safe Rust CLI & Composite GitHub Action:** Run the same counterexample probers in CI or from your terminal.
+2. **Live WASM Diagnostic Bench:** Drag background offsets across `24` live IEEE-754 mantissa bits, test step-halving convergence slopes (`PhiFlow#219`), or paste your own Python/NumPy/JAX/PyTorch snippets, Frechet-Hoeffding marginal bounds, SQL rewrites, and PostgreSQL multi-tenant DDL migrations directly in the browser (backed by a compiled `2.2 KB` Rust WebAssembly kernel with `#[forbid(unsafe_code)]` on its core arithmetic and logic module).
+3. **Drop-In `pytest --invariants` Plugin, Zero-Dependency Python 3.10+ CLI, Safe Rust CLI & GitHub Action:** Audit existing Python and SQL repositories inside `pytest`, assert solver convergence order and signed-zero symmetry via the `invariant_probe` fixture, or gate migrations in CI.
 
 ---
 
 ## Quick Start
 
-### 1. Run the Python CLI (Zero Runtime Dependencies)
+### 1. Drop Into `pytest` (`pytest --invariants` + `invariant_probe` Fixture)
+
+```bash
+pip install git+https://github.com/zuhalsicim/when-tests-pass
+
+# Scan non-test .py and .sql files for numerical, autodiff, Kleene 3VL, and RLS traps
+pytest --invariants
+```
+
+Use the `invariant_probe` fixture inside your unit tests to verify solver convergence order, binary32 tendency survival, and IEEE-754 signed-zero symmetry:
+
+```python
+def test_solver_and_query_invariants(invariant_probe) -> None:
+    invariant_probe.assert_convergence_order(rk4_l2_error, expected_order=4.0)
+    invariant_probe.assert_float32_survives(background=0.05, delta=1e-5)
+    invariant_probe.assert_signed_zero_symmetric(bucket_partition_key)
+```
+
+### 2. Run the Python CLI (Zero Runtime Dependencies)
 
 ```bash
 # Print the multi-domain silent-failure soundness scorecard
@@ -54,11 +74,14 @@ uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass pro
 # Construct a minimal SQL Kleene 3VL, unnested COUNT(*), or signed-zero witness table
 uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-sql --query "SELECT id FROM orders WHERE id NOT IN (SELECT id FROM blocked)"
 
+# Verify Richardson step-halving convergence order across (h, h/2, h/4)
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass probe-order --steps 0.1,0.05,0.025 --errors 8e-5,1e-5,1.25e-6 --expected-order 4.0
+
 # Audit a PostgreSQL multi-tenant migration for missing FORCE RLS, WITH CHECK, or view security_invoker guards
 uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass audit-rls --file path/to/migration.sql
 ```
 
-### 2. Install & Run the Safe Rust CLI (`when-tests-pass-rs`)
+### 3. Install & Run the Safe Rust CLI (`when-tests-pass-rs`)
 
 ```bash
 cargo install --git https://github.com/zuhalsicim/when-tests-pass invariant-kernel
@@ -67,16 +90,16 @@ when-tests-pass-rs probe-float 288.15 1e-5
 when-tests-pass-rs probe-variance -1024.0 0.05
 ```
 
-### 3. Use in GitHub Actions CI (`action.yml`)
+### 4. Use in GitHub Actions CI (`action.yml`)
 
 ```yaml
-- uses: zuhalsicim/when-tests-pass@v1.0.0
+- uses: zuhalsicim/when-tests-pass@v1.1.0
   with:
     mode: audit-rls
     file: migrations/001_tenants.sql
 ```
 
-### 4. Run the Interactive Web Application Locally
+### 5. Run the Interactive Web Application Locally
 
 ```bash
 npm ci
@@ -91,7 +114,7 @@ npm run dev
 | Path | Purpose |
 | :--- | :--- |
 | `crates/invariant-kernel/` | Safe Rust CLI & WASM kernel (`offset_loss_pct`, `window_variance_rel_err`, Kleene 3VL, signed-zero `total_cmp`, Frechet bounds) |
-| `python/when_tests_pass/` | Zero-dependency Python 3.12+ CLI (`probe-float`, `probe-code`, `probe-sql`, `audit-rls`, `scorecard`) typed with `mypy --strict` |
+| `python/when_tests_pass/` | Zero-dependency Python 3.10+ CLI & `pytest --invariants` plugin (`invariant_probe`, `probe-order`, `probe-float`, `probe-code`, `probe-sql`, `audit-rls`, `scorecard`) typed with `mypy --strict` |
 | `action.yml` | Composite GitHub Action for gating SQL migrations and numerical code in CI |
 | `src/` | React 19 + TypeScript 6 interactive deduction bench, live WASM diagnostic probers, and multi-domain scorecard |
 | `worker/` | Cloudflare Worker + Western Europe (`WEUR`) D1 database (`when-tests-pass-inbox`) for direct problem/role notes with bounded streaming body validation |
