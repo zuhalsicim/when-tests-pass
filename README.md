@@ -1,16 +1,24 @@
 # When Tests Pass
 
+**Eight real PDE, SQL, medical-imaging, and Rust bugs where every unit test stayed green while a core invariant broke.**
+
 <p align="center">
-  <img src="assets/overview.svg" alt="when-tests-pass overview diagram" width="100%">
+  <a href="https://zuhalsicimkaradavut.com/when-tests-pass/"><img src="public/og-card.png" alt="When Tests Pass: eight real bugs where CI stayed green" width="100%"></a>
 </p>
 
-**Interactive invariant-deduction mysteries, a Rust-to-WebAssembly diagnostic prober, and a reproducible soundness scorecard for bugs that slip past green CI.**
+**[Try the 8-bug quiz in your browser (Rust WASM, no signup)](https://zuhalsicimkaradavut.com/when-tests-pass/)** · [Hugging Face Space](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass) · [DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)
 
-Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)** · Mirror: **[Hugging Face Space `ZuhalSicim/when-tests-pass`](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass)** · Archive: **[DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)**
+```bash
+uvx --from git+https://github.com/zuhalsicim/when-tests-pass when-tests-pass scorecard
+```
 
 ---
 
 ## Why This Exists
+
+<p align="center">
+  <img src="assets/overview.svg" alt="when-tests-pass overview diagram" width="100%">
+</p>
 
 Unit tests check points. Production breaks on invariants:
 
