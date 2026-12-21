@@ -12,7 +12,51 @@ type ProberSubtab =
   | "float-frechet"
   | "python-jax"
   | "sql-witness"
-  | "postgres-rls";
+  | "postgres-rls"
+  | "order-pytest";
+
+type OrderPresetId = "rk4-sound" | "rk4-phiflow-bug" | "cn-boundary-drop";
+
+interface OrderPreset {
+  readonly id: OrderPresetId;
+  readonly label: string;
+  readonly expectedOrder: number;
+  readonly steps: readonly [number, number, number];
+  readonly errors: readonly [number, number, number];
+  readonly summary: string;
+}
+
+const DEFAULT_ORDER_PRESET: OrderPreset = {
+  id: "rk4-phiflow-bug",
+  label: "Stage-4 Reuses rhs2 (PhiFlow #219 Bug)",
+  expectedOrder: 4,
+  steps: [0.1, 0.05, 0.025],
+  errors: [0.00008, 0.00001, 0.00000125],
+  summary:
+    "At dt = 0.1, L2 error is 8.0e-5 (< 1e-3 unit-test threshold, so CI stays green), yet halving dt divides error by 8x instead of 16x (order 3.00 instead of 4.00).",
+};
+
+const ORDER_PRESETS: readonly OrderPreset[] = [
+  DEFAULT_ORDER_PRESET,
+  {
+    id: "rk4-sound",
+    label: "Classical 4th-Order RK4 (rhs3 in Stage 4)",
+    expectedOrder: 4,
+    steps: [0.1, 0.05, 0.025],
+    errors: [0.00008, 0.000005, 0.0000003125],
+    summary:
+      "Halving dt divides global truncation error by 16x across every step pair, confirming 4.00 convergence order.",
+  },
+  {
+    id: "cn-boundary-drop",
+    label: "Crank-Nicolson With First-Order Boundary Lag",
+    expectedOrder: 2,
+    steps: [0.04, 0.02, 0.01],
+    errors: [0.0004, 0.0002, 0.0001],
+    summary:
+      "Interior stencil is second order, yet an uncentered Robin boundary update drops global convergence from 2.00 to 1.00 while point-error checks pass.",
+  },
+];
 
 export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
   const [subtab, setSubtab] = useState<ProberSubtab>("float-frechet");
@@ -56,6 +100,33 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
   );
 
   const [copiedTag, setCopiedTag] = useState<string>("");
+  const [orderPresetId, setOrderPresetId] =
+    useState<OrderPresetId>("rk4-phiflow-bug");
+
+  const activeOrderPreset: OrderPreset =
+    ORDER_PRESETS.find((p) => p.id === orderPresetId) ?? DEFAULT_ORDER_PRESET;
+  const slope12 =
+    Math.log(activeOrderPreset.errors[0] / activeOrderPreset.errors[1]) /
+    Math.log(activeOrderPreset.steps[0] / activeOrderPreset.steps[1]);
+  const slope23 =
+    Math.log(activeOrderPreset.errors[1] / activeOrderPreset.errors[2]) /
+    Math.log(activeOrderPreset.steps[1] / activeOrderPreset.steps[2]);
+  const minObservedOrder = Math.min(slope12, slope23);
+  const orderPassed =
+    minObservedOrder >= activeOrderPreset.expectedOrder - 0.35;
+  const pointSmokePassed = activeOrderPreset.errors[0] < 1e-3;
+
+  const pytestPluginSnippet = [
+    "# 1. Run across any Python + SQL repository (zero runtime dependencies):",
+    "# pip install git+https://github.com/zuhalsicim/when-tests-pass",
+    "# pytest --invariants",
+    "",
+    "# 2. Assert runtime solver order & binary32 precision via the invariant_probe fixture:",
+    "def test_rk4_and_stencil_invariants(invariant_probe) -> None:",
+    `    invariant_probe.assert_convergence_order(rk4_l2_error, expected_order=${activeOrderPreset.expectedOrder.toFixed(1)})`,
+    "    invariant_probe.assert_float32_survives(background=0.05, delta=1e-5)",
+    "    invariant_probe.assert_signed_zero_symmetric(topk_bucket_key)",
+  ].join("\n");
 
   const bgNum = Number.isFinite(Number(backgroundInput))
     ? Number(backgroundInput)
@@ -171,10 +242,94 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
         >
           4. PostgreSQL RLS Migration Auditor
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subtab === "order-pytest"}
+          className={`nav-tab ${subtab === "order-pytest" ? "active" : ""}`}
+          onClick={() => {
+            setSubtab("order-pytest");
+          }}
+        >
+          5. Step-Halving Order &amp; pytest Plugin
+        </button>
       </div>
 
       {subtab === "float-frechet" ? (
         <div>
+          <div className="btn-row" style={{ marginBottom: "0.8rem" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setBackgroundInput("0");
+                setDeltaInput("0.00001");
+              }}
+            >
+              Preset: 0 K Anomaly (24/24 bits)
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setBackgroundInput("288.15");
+                setDeltaInput("0.00001");
+              }}
+            >
+              Preset: 288.15 K Climate Stencil (100% lost)
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setBackgroundInput("-1024");
+                setDeltaInput("0.05");
+              }}
+            >
+              Preset: -1024 HU CT Lung (MONAI #9369)
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setBackgroundInput("16777216");
+                setDeltaInput("1");
+              }}
+            >
+              Preset: 2^24 Dead-Zone (x + 1 == x)
+            </button>
+          </div>
+
+          <div className="field-group" style={{ marginBottom: "0.85rem" }}>
+            <label htmlFor="probe-bg-slider">
+              Drag Background Offset Magnitude (Watch Binary32 Mantissa Bits
+              Extinguish): <code>{bgNum.toLocaleString("en-US")}</code>
+            </label>
+            <input
+              id="probe-bg-slider"
+              type="range"
+              min={0}
+              max={80}
+              step={1}
+              value={
+                Math.abs(bgNum) < 1e-6
+                  ? 0
+                  : Math.min(80, Math.max(0, Math.round(Math.log10(Math.abs(bgNum)) * 10)))
+              }
+              onChange={(e) => {
+                const rawStep = Number(e.target.value);
+                if (rawStep === 0) {
+                  setBackgroundInput("0");
+                } else {
+                  const sign = bgNum < 0 ? -1 : 1;
+                  const mag = Math.pow(10, rawStep / 10);
+                  setBackgroundInput(
+                    String(Number((sign * mag).toPrecision(4))),
+                  );
+                }
+              }}
+            />
+          </div>
           <div className="deduction-grid">
             <div className="field-group">
               <label htmlFor="probe-bg-input">
@@ -613,6 +768,92 @@ export function LiveProber({ kernel }: { readonly kernel: InvariantKernel }) {
                 }}
               >
                 Load hardened DDL into editor
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {subtab === "order-pytest" ? (
+        <div>
+          <div className="btn-row" style={{ marginBottom: "0.85rem" }}>
+            {ORDER_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={`btn ${orderPresetId === preset.id ? "btn-primary" : ""}`}
+                onClick={() => {
+                  setOrderPresetId(preset.id);
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="telemetry-grid" style={{ marginBottom: "0.9rem" }}>
+            <div className="telemetry-card">
+              <div className="telemetry-label">
+                Fixed-dt Smoke Test (err &lt; 1e-3)
+              </div>
+              <div
+                className="telemetry-num"
+                style={{
+                  color: pointSmokePassed ? "var(--green)" : "var(--red)",
+                }}
+              >
+                {pointSmokePassed ? "GREEN (PASS)" : "FAIL"}
+              </div>
+            </div>
+            <div className="telemetry-card">
+              <div className="telemetry-label">Slope (h -&gt; h/2)</div>
+              <div className="telemetry-num">{slope12.toFixed(2)}</div>
+            </div>
+            <div className="telemetry-card">
+              <div className="telemetry-label">Slope (h/2 -&gt; h/4)</div>
+              <div className="telemetry-num">{slope23.toFixed(2)}</div>
+            </div>
+            <div className="telemetry-card">
+              <div className="telemetry-label">
+                Expected Order ({activeOrderPreset.expectedOrder.toFixed(1)})
+              </div>
+              <div
+                className="telemetry-num"
+                style={{ color: orderPassed ? "var(--green)" : "var(--red)" }}
+              >
+                {orderPassed ? "ORDER VERIFIED" : "SILENT ORDER DROP"}
+              </div>
+            </div>
+          </div>
+
+          <div
+            className={`verdict-box ${orderPassed ? "verdict-solved" : "verdict-retry"}`}
+            style={{ marginBottom: "0.9rem" }}
+          >
+            <p style={{ margin: 0, fontSize: "0.9rem" }}>
+              {activeOrderPreset.summary}
+            </p>
+          </div>
+
+          <div className="field-group">
+            <label>
+              Drop-In pytest Plugin (<code>pytest --invariants</code> &amp;{" "}
+              <code>invariant_probe</code> fixture)
+            </label>
+            <pre className="code-block">
+              <code>{pytestPluginSnippet}</code>
+            </pre>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void copyText("pytest-plugin", pytestPluginSnippet);
+                }}
+              >
+                {copiedTag === "pytest-plugin"
+                  ? "Copied pytest --invariants snippet"
+                  : "Copy pytest --invariants snippet"}
               </button>
             </div>
           </div>

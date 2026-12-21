@@ -165,3 +165,112 @@ def test_balanced_not_in_and_comment_stripping_prevent_false_negatives() -> None
     assert not commented_rls.safe
     assert any(f.code == "RLS_NOT_FORCED_FOR_OWNER" for f in commented_rls.findings)
     assert "CREATE POLICY clinical_notes_tenant_isolation" in commented_rls.hardened_ddl
+
+
+def test_step_halving_convergence_order_catches_rk4_stage_bug(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from when_tests_pass import measure_step_convergence, probe_convergence_order
+
+    # True 4th-order scheme: error scales as 0.08 * h^4
+    sound_rk4 = measure_step_convergence(lambda h: 0.08 * (h**4), expected_order=4.0)
+    assert sound_rk4.passed
+    assert sound_rk4.min_observed_order > 3.95
+
+    # Stage-4 rhs2 reuse bug (PhiFlow #219 pattern): point error at h=0.1 is 8e-5 < 1e-3,
+    # yet error scales as 0.08 * h^3 (3rd order instead of 4th order).
+    buggy_rk4 = measure_step_convergence(lambda h: 0.08 * (h**3), expected_order=4.0)
+    assert buggy_rk4.errors[0] < 1e-3
+    assert not buggy_rk4.passed
+    assert abs(buggy_rk4.min_observed_order - 3.0) < 1e-6
+
+    assert (
+        run(
+            [
+                "probe-order",
+                "--steps",
+                "0.1,0.05,0.025",
+                "--errors",
+                "8e-5,1e-5,1.25e-6",
+                "--expected-order",
+                "4.0",
+            ]
+        )
+        == 1
+    )
+    assert "ORDER DROP DETECTED" in capsys.readouterr().out
+
+    exact_zero = probe_convergence_order([(0.1, 0.0), (0.05, 0.0)], expected_order=2.0)
+    assert exact_zero.passed
+
+
+def test_signed_zero_symmetry_catches_branch_and_total_order_divergence() -> None:
+    import math
+
+    from when_tests_pass import probe_signed_zero_symmetry
+
+    assert probe_signed_zero_symmetry(lambda x: x * x + 1.0).symmetric
+    branch_cut = probe_signed_zero_symmetry(lambda x: math.atan2(x, -1.0))
+    assert not branch_cut.symmetric
+    assert "signed-zero divergence" in branch_cut.detail
+
+
+def test_pytest_invariant_probe_fixture_and_cli_collection(
+    tmp_path: Path,
+) -> None:
+    import subprocess
+    import sys
+
+    from when_tests_pass.pytest_plugin import InvariantProbe, InvariantViolationError
+
+    probe = InvariantProbe()
+    probe.assert_float32_survives(0.05, 1e-5)
+    with pytest.raises(InvariantViolationError):
+        probe.assert_float32_survives(288.15, 1e-5)
+
+    probe.assert_convergence_order(lambda h: 0.5 * (h**2), expected_order=2.0)
+    with pytest.raises(InvariantViolationError):
+        probe.assert_convergence_order(lambda h: 0.5 * h, expected_order=2.0)
+
+    probe.assert_signed_zero_symmetric(lambda x: abs(x))
+    with pytest.raises(InvariantViolationError):
+        probe.assert_signed_zero_symmetric(lambda x: 1.0 if str(x).startswith("-") else 2.0)
+
+    # End-to-end subprocess check for `pytest --invariants` on a synthetic workspace
+    pkg_dir = tmp_path / "demo_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "bad_loss.py").write_text(
+        "def loss(x):\n    return x.mean(x * x) - x.mean(x) ** 2\n",
+        encoding="utf-8",
+    )
+    (pkg_dir / "001_tenants.sql").write_text(
+        "CREATE TABLE notes (id uuid, tenant_id uuid);\n"
+        "ALTER TABLE notes ENABLE ROW LEVEL SECURITY;\n",
+        encoding="utf-8",
+    )
+    res_fail = subprocess.run(
+        [sys.executable, "-m", "pytest", "--invariants", str(pkg_dir)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_fail.returncode == 1
+    assert "SINGLE_PASS_VARIANCE_CANCELLATION" in res_fail.stdout
+    assert "RLS_NOT_FORCED_FOR_OWNER" in res_fail.stdout
+
+    # Clean workspace must pass `pytest --invariants` with exit code 0
+    clean_dir = tmp_path / "clean_pkg"
+    clean_dir.mkdir()
+    (clean_dir / "good_math.py").write_text(
+        "def centered_var(x):\n"
+        "    mu = sum(x) / len(x)\n"
+        "    return sum((v - mu) ** 2 for v in x) / len(x)\n",
+        encoding="utf-8",
+    )
+    res_ok = subprocess.run(
+        [sys.executable, "-m", "pytest", "--invariants", str(clean_dir)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_ok.returncode == 0

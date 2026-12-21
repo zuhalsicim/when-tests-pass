@@ -15,6 +15,7 @@ from pathlib import Path
 from when_tests_pass.probers import (
     audit_numerical_code,
     audit_postgres_rls,
+    probe_convergence_order,
     probe_float32_offset,
     probe_sql_equivalence,
     soundness_scorecard,
@@ -58,6 +59,24 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rls.add_argument("--sql", help="Inline SQL DDL string to audit.")
     p_rls.add_argument("--file", type=Path, help="Path to SQL migration file.")
     p_rls.add_argument("--json", action="store_true")
+
+    p_order = sub.add_parser(
+        "probe-order",
+        help="Verify Richardson step-halving convergence order from comma-separated steps and errors.",
+    )
+    p_order.add_argument(
+        "--steps",
+        required=True,
+        help="Comma-separated step sizes, e.g. 0.1,0.05,0.025",
+    )
+    p_order.add_argument(
+        "--errors",
+        required=True,
+        help="Comma-separated errors, e.g. 1e-3,1.25e-4,1.56e-5",
+    )
+    p_order.add_argument("--expected-order", type=float, default=4.0)
+    p_order.add_argument("--tolerance", type=float, default=0.35)
+    p_order.add_argument("--json", action="store_true")
 
     p_score = sub.add_parser(
         "scorecard",
@@ -155,6 +174,28 @@ def run(argv: Sequence[str] | None = None) -> int:
             if rls_rep.safe:
                 sys.stdout.write("RLS audit clean.\n")
         return 0 if rls_rep.safe else 1
+
+    if args.command == "probe-order":
+        try:
+            step_vals = [float(x.strip()) for x in str(args.steps).split(",") if x.strip()]
+            err_vals = [float(x.strip()) for x in str(args.errors).split(",") if x.strip()]
+            if len(step_vals) != len(err_vals):
+                sys.stderr.write("--steps and --errors must have the same number of entries.\n")
+                return 2
+            order_rep = probe_convergence_order(
+                list(zip(step_vals, err_vals, strict=True)),
+                expected_order=float(args.expected_order),
+                tolerance=float(args.tolerance),
+            )
+        except ValueError as exc:
+            sys.stderr.write(f"{exc}\n")
+            return 2
+        if args.json:
+            sys.stdout.write(json.dumps(asdict(order_rep), indent=2) + "\n")
+        else:
+            verdict = "ORDER VERIFIED" if order_rep.passed else "ORDER DROP DETECTED"
+            sys.stdout.write(f"[{verdict}] {order_rep.detail}\n")
+        return 0 if order_rep.passed else 1
 
     entries = soundness_scorecard()
     if args.json:

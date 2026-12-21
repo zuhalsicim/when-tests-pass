@@ -230,6 +230,19 @@ describe("When Tests Pass interactive UI, reward-gated nav, & CTO shortcut", () 
       screen.getByText(/TENANT ISOLATION GAP\(S\) DETECTED/i),
     ).toBeInTheDocument();
 
+    await user.click(
+      screen.getByRole("tab", {
+        name: /5\. Step-Halving Order & pytest Plugin/i,
+      }),
+    );
+    expect(screen.getByText(/SILENT ORDER DROP/i)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: /Classical 4th-Order RK4 \(rhs3 in Stage 4\)/i,
+      }),
+    );
+    expect(screen.getByText(/ORDER VERIFIED/i)).toBeInTheDocument();
+
     // Busy CTO clicks quiet footer button even at 0/8 solved
     await user.click(
       screen.getByRole("button", { name: /About & For R&D Teams/i }),

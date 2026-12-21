@@ -4,13 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "when-tests-pass"
-version = "1.0.0"
-description = "Counterexample probers and invariant scorecard for silent numerical, Python/JAX/PyTorch, SQL 3VL, signed-zero, and PostgreSQL RLS bugs."
+version = "1.1.0"
+description = "Pytest invariant plugin, counterexample probers, and scorecard for silent numerical, autodiff, SQL 3VL, signed-zero, and PostgreSQL RLS bugs."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Zuhal Karadavut", email = "sicimzuhal@gmail.com" }]
 keywords = [
+  "pytest",
+  "pytest-plugin",
   "scientific-computing",
   "floating-point",
   "sql",
@@ -20,10 +22,13 @@ keywords = [
 ]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
+  "Framework :: Pytest",
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Database",
@@ -41,6 +46,9 @@ Issues = "https://github.com/zuhalsicim/when-tests-pass/issues"
 [project.scripts]
 when-tests-pass = "when_tests_pass.cli:main"
 
+[project.entry-points.pytest11]
+when_tests_pass = "when_tests_pass.pytest_plugin"
+
 [tool.setuptools.packages.find]
 where = ["python"]
 
@@ -49,7 +57,7 @@ testpaths = ["python/tests"]
 
 [tool.ruff]
 line-length = 108
-target-version = "py312"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RET", "RUF"]
