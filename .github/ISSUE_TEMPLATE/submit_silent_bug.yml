@@ -1,0 +1,52 @@
+name: Submit a Silent Green-CI Bug
+description: Share a real bug from a numerical solver, query engine, imaging pipeline, or database where unit tests passed while an invariant broke.
+title: "[Silent Bug] "
+labels: ["silent-bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing a real green-CI failure mode. Strong candidates have a small, self-contained reproducer where ordinary unit assertions pass while a mathematical, physical, or logical invariant fails.
+  - type: dropdown
+    id: domain
+    attributes:
+      label: Technical Domain
+      options:
+        - Numerical Solvers / PDEs / Floating-Point
+        - Scientific ML / Quantization / Autodiff
+        - Query Engines / SQL / Columnar Execution
+        - Database Security / Multi-Tenant Isolation
+        - CompBio / Medical Imaging / Optics
+        - Compilers / Rust / Formal Systems
+    validations:
+      required: true
+  - type: textarea
+    id: passing-assertion
+    attributes:
+      label: Passing CI Assertion
+      description: What unit test, smoke check, or aggregate metric stayed green?
+      placeholder: "assert rel_l2_error < 1e-3"
+    validations:
+      required: true
+  - type: textarea
+    id: broken-invariant
+    attributes:
+      label: Broken Invariant and Root Mechanism
+      description: Which law or property broke, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal Reproducer (10 to 25 lines)
+      description: Paste a runnable Python, SQL, Rust, or C snippet demonstrating the divergence.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: upstream-link
+    attributes:
+      label: Upstream PR, Issue, or Paper Link (Optional)
+      placeholder: "https://github.com/org/repo/pull/123"
+    validations:
+      required: false

@@ -1,7 +1,7 @@
 [package]
 name = "invariant-kernel"
 version = "1.0.0"
-edition = "2021"
+edition = "2024"
 license = "Apache-2.0"
 authors = ["Zuhal Karadavut <sicimzuhal@gmail.com>"]
 description = "Safe Rust and WebAssembly numerical, Kleene three-valued SQL, signed-zero, and Frechet interval invariant probers."
