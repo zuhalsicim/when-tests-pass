@@ -146,6 +146,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Scan non-test .py and .sql files for silent numerical, autodiff, SQL 3VL, and RLS traps.",
     )
+    group.addoption(
+        "--invariants-only",
+        action="store_true",
+        default=False,
+        help="Run static .py and .sql invariant checks without importing __init__.py or conftest.py.",
+    )
+
+
+def _invariants_enabled(config: pytest.Config) -> bool:
+    return bool(config.getoption("--invariants")) or bool(config.getoption("--invariants-only"))
 
 
 def _is_test_python_file(path: Path) -> bool:
@@ -157,6 +167,42 @@ def _is_test_python_file(path: Path) -> bool:
 
 def _should_skip_path(path: Path) -> bool:
     return any(part in _SKIP_PARTS or part.endswith(".egg-info") for part in path.parts)
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    if not bool(config.getoption("--invariants-only")):
+        return None
+    if _should_skip_path(collection_path):
+        return True
+    if (
+        collection_path.is_file()
+        and collection_path.suffix == ".py"
+        and _is_test_python_file(collection_path)
+    ):
+        return True
+    return None
+
+
+class _NoImportCollector(pytest.File):
+    def collect(self) -> Iterable[pytest.Item]:
+        return ()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pycollect_makemodule(module_path: Path, parent: pytest.Collector) -> pytest.Collector | None:
+    if not bool(parent.config.getoption("--invariants-only")):
+        return None
+    empty_col: _NoImportCollector = _NoImportCollector.from_parent(parent, path=module_path)
+    return empty_col
+
+
+def pytest_collect_directory(path: Path, parent: pytest.Collector) -> pytest.Collector | None:
+    if not bool(parent.config.getoption("--invariants-only")):
+        return None
+    if _should_skip_path(path):
+        return None
+    col_dir: pytest.Dir = pytest.Dir.from_parent(parent, path=path)
+    return col_dir
 
 
 class NumericalSourceItem(pytest.Item):
@@ -230,7 +276,7 @@ class InvariantSourceFile(pytest.File):
 
 
 def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Collector | None:
-    if not bool(parent.config.getoption("--invariants")):
+    if not _invariants_enabled(parent.config):
         return None
     if _should_skip_path(file_path):
         return None

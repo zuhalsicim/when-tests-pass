@@ -392,18 +392,48 @@ def audit_numerical_code(source: str) -> CodeAuditReport:
             )
         )
 
-    has_raw_norm = bool(
-        re.search(r"(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2))", stripped)
+    norm_pattern = re.compile(
+        r"(?:linalg\.norm|torch\.norm|sqrt\([^)]*(?:sum|\*\*2)|\b(?:diff|sum_sq|sq_norm)\s*\*\*\s*(?:0\.5|\(\s*1(?:\.0)?\s*/))"
     )
-    has_safe_guard = any(tok in lower for tok in ("eps", "1e-", "where(", "safe_norm", "clamp"))
-    if has_raw_norm and not has_safe_guard:
+    code_lines = stripped.splitlines()
+    lower_lines = lower.splitlines()
+    found_unprotected_norm = False
+    for line_idx, code_line in enumerate(code_lines):
+        if not norm_pattern.search(code_line):
+            continue
+        window_lines = [
+            ln
+            for ln in lower_lines[max(0, line_idx - 3) : line_idx + 1]
+            if not ln.lstrip().startswith("def ")
+        ]
+        window_before = "\n".join(window_lines)
+        has_pre_guard = any(
+            tok in window_before
+            for tok in (
+                "eps",
+                "1e-",
+                "where(",
+                "safe_norm(",
+                "safe_x",
+                "safe_r",
+                "safe_diff",
+                "clamp(",
+                "maximum(",
+                "clip(",
+            )
+        )
+        if not has_pre_guard:
+            found_unprotected_norm = True
+            break
+    if found_unprotected_norm:
         findings.append(
             CodeFinding(
                 code="UNSAFE_NORM_ZERO_GRADIENT",
                 severity="high",
                 detail=(
-                    "Euclidean norm `sqrt(sum(r**2))` produces `0/0 = NaN` reverse/forward-mode "
-                    "autodiff gradients at `r = 0`; use `jnp.where(r_sq > 0, jnp.sqrt(safe_r_sq), 0.0)`."
+                    "Euclidean norm or fractional root `sqrt(sum(r**2))` produces `0/0 = NaN` "
+                    "autodiff gradients at `r = 0` (even behind a post-norm `where`); "
+                    "substitute `safe_r = where(r == 0, 1.0, r)` before taking the norm."
                 ),
             )
         )
