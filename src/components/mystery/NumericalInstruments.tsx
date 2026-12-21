@@ -69,7 +69,9 @@ export function NumericalInstrument({
               <div className="telemetry-num">{trueRk4Err.toExponential(2)}</div>
             </div>
             <div className="telemetry-card">
-              <div className="telemetry-label">Observed Log-Log Slope</div>
+              <div className="telemetry-label">
+                Log-Log Slope (illustrative, not measured)
+              </div>
               <div className="telemetry-num" style={{ color: "var(--red)" }}>
                 3.00 (expected 4.00)
               </div>

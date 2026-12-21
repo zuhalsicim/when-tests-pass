@@ -19,7 +19,7 @@ export function Rk4LogLogSvg({ activeK }: { readonly activeK: number }) {
       className="plot-svg"
       viewBox="0 0 420 165"
       role="img"
-      aria-label="Log-log step-halving convergence comparison showing observed slope 3.00 diverging from expected RK4 slope 4.00"
+      aria-label="Log-log step-halving convergence comparison illustrating a slope of 3.00 diverging from the expected RK4 slope of 4.00"
     >
       <line x1="36" y1="148" x2="392" y2="148" stroke="#304156" strokeWidth="1" />
       <line x1="36" y1="16" x2="36" y2="148" stroke="#304156" strokeWidth="1" />
