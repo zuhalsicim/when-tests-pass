@@ -9,7 +9,7 @@
   <line x1="36" y1="96" x2="266" y2="96" stroke="#FECACA" stroke-width="1"/>
   <text x="36" y="118" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">RK4 stage-4 order drop (3.05)</text>
   <text x="36" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Arrow TopK signed-zero row drop</text>
-  <text x="36" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#B91C1C">Float32 offset & RLS view leaks</text>
+  <text x="36" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#B91C1C">Float32 offset &amp; RLS view leaks</text>
 
   <!-- Arrow 1 -> 2 -->
   <line x1="284" y1="116" x2="306" y2="116" stroke="#64748B" stroke-width="1.8"/>
@@ -20,9 +20,9 @@
   <text x="332" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#1D4ED8">2. RUST-TO-WASM PROBE KERNEL</text>
   <text x="332" y="85" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#1E293B">Live Browser Diagnostics</text>
   <line x1="332" y1="96" x2="556" y2="96" stroke="#BFDBFE" stroke-width="1"/>
-  <text x="332" y="118" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">IEEE-754 ULP & cancellation probe</text>
-  <text x="332" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Kleene 3VL & Frechet bounds</text>
-  <text x="332" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1D4ED8">Python/JAX & Postgres RLS scanner</text>
+  <text x="332" y="118" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">IEEE-754 ULP &amp; cancellation probe</text>
+  <text x="332" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Kleene 3VL &amp; Frechet bounds</text>
+  <text x="332" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1D4ED8">Python/JAX &amp; Postgres RLS scanner</text>
 
   <!-- Arrow 2 -> 3 -->
   <line x1="574" y1="116" x2="596" y2="116" stroke="#64748B" stroke-width="1.8"/>
