@@ -1,5 +1,14 @@
 # When Tests Pass
 
+<p>
+  <a href="https://github.com/zuhalsicim/when-tests-pass/releases/latest"><img src="https://img.shields.io/github/v/release/zuhalsicim/when-tests-pass" alt="Latest Release"></a>
+  <a href="https://zuhalsicimkaradavut.com/when-tests-pass/"><img src="https://img.shields.io/badge/Live%20Demo-when--tests--pass-1d4ed8" alt="Live Demo"></a>
+  <a href="https://huggingface.co/spaces/ZuhalSicim/when-tests-pass"><img src="https://img.shields.io/badge/Hugging_Face-Space-yellow" alt="Hugging Face Space"></a>
+  <a href="https://github.com/zuhalsicim/when-tests-pass/actions/workflows/ci.yml"><img src="https://github.com/zuhalsicim/when-tests-pass/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://doi.org/10.5281/zenodo.25073926"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25073926.svg" alt="DOI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-1B6B73.svg" alt="License: Apache-2.0"></a>
+</p>
+
 Unit tests check isolated points, whereas production scientific solvers, SQL engines, and multi-tenant databases fail silently when underlying physical, logical, or security invariants break behind green CI. `when-tests-pass` pairs a compiled safe Rust-to-WebAssembly counterexample kernel (`invariant-kernel`), a zero-dependency Python 3.10+ CLI and `pytest --invariants` plugin (`when-tests-pass`), and eight interactive deduction mysteries reproduced from real upstream bugs.
 
 <p align="center">
