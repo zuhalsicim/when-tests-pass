@@ -6,11 +6,11 @@ Unit tests check isolated points, whereas production scientific solvers, SQL eng
   <a href="https://zuhalsicimkaradavut.com/when-tests-pass/"><img src="public/mantissa-extinction.gif" alt="When Tests Pass: watch 24 IEEE-754 float32 mantissa bits extinguish under state offsets" width="100%"></a>
 </p>
 
-Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)** · PyPI / `pytest` plugin: **`when-tests-pass`** · Rust crate: **`invariant-kernel`** · GitHub Action: **`zuhalsicim/when-tests-pass@v1.1.1`** · Mirror: **[Hugging Face Space `ZuhalSicim/when-tests-pass`](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass)** · Archive: **[DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)**
+Live bench: **[zuhalsicimkaradavut.com/when-tests-pass](https://zuhalsicimkaradavut.com/when-tests-pass/)** · GitHub Action: **`zuhalsicim/when-tests-pass@v1.1.1`** · Mirror: **[Hugging Face Space `ZuhalSicim/when-tests-pass`](https://huggingface.co/spaces/ZuhalSicim/when-tests-pass)** · Archive: **[DOI `10.5281/zenodo.25073926`](https://doi.org/10.5281/zenodo.25073926)**
 
 ---
 
-## Where Teams Use This
+## What It Is For
 
 - **Pre-merge CI gates for scientific Python, JAX, PyTorch, and Rust pipelines:** Catch `float32` state-offset tendency stagnation (`288.15 K + 1e-5 K`), Richardson step-halving convergence order drops (`4.0 -> 3.0`), single-pass shifted variance cancellation (`E[X^2] - E[X]^2` at `-1024 HU`), zero-norm `0/0 = NaN` autodiff gradients, and hardcoded `axis=0` batch reductions via `pytest --invariants` or `invariant_probe`.
 - **Database query rewrite and PostgreSQL RLS migration audits:** Block nullable `NOT IN (SELECT ...)` anti-join rewrites, `LEFT JOIN ... COUNT(*)` empty-group inflation, IEEE-754 `-0.0` versus `+0.0` `TopK` filter mismatches, and multi-tenant migrations missing `FORCE ROW LEVEL SECURITY`, `WITH CHECK`, or `security_invoker = true`.
