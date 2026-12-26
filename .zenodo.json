@@ -1,0 +1,31 @@
+{
+  "title": "When Tests Pass: Interactive Invariant Deduction Mysteries and Soundness Scorecard",
+  "upload_type": "software",
+  "license": "Apache-2.0",
+  "creators": [
+    {
+      "name": "Karadavut, Zuhal",
+      "orcid": "0009-0008-0228-3282"
+    }
+  ],
+  "keywords": [
+    "scientific-computing",
+    "numerical-reliability",
+    "floating-point",
+    "formal-verification",
+    "rust",
+    "webassembly"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://zuhalsicimkaradavut.com/when-tests-pass/",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://zuhalsicimkaradavut.com/",
+      "relation": "isPartOf",
+      "scheme": "url"
+    }
+  ]
+}
