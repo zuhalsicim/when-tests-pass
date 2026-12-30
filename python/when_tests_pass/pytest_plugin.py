@@ -16,13 +16,19 @@ from when_tests_pass.probers import (
     CodeAuditReport,
     ConvergenceOrderReport,
     FloatProbeReport,
+    PartialOrdReport,
     RlsAuditReport,
+    RollbackIdempotencyReport,
+    RustAuditReport,
     SignedZeroReport,
     SqlWitnessReport,
     audit_numerical_code,
     audit_postgres_rls,
+    audit_rust_boundaries,
     measure_step_convergence,
     probe_float32_offset,
+    probe_partial_ord_laws,
+    probe_rollback_idempotency,
     probe_signed_zero_symmetry,
     probe_sql_equivalence,
 )
@@ -129,6 +135,41 @@ class InvariantProbe:
                 f"PostgreSQL Row-Level Security gap(s) detected:\n{details}\n\n"
                 f"Hardened policy template:\n{report.hardened_ddl}"
             )
+        return report
+
+    def assert_rust_boundaries_safe(self, source: str) -> RustAuditReport:
+        report = audit_rust_boundaries(source)
+        if not report.safe:
+            details = "\n".join(f"- [{f.severity.upper()}] {f.code}: {f.detail}" for f in report.findings)
+            raise InvariantViolationError(
+                f"Rust boundary trap(s) detected:\n{details}\n\n{report.recommended_fix}"
+            )
+        return report
+
+    def assert_partial_ord_laws(
+        self,
+        values: Sequence[object],
+        compare: Callable[[object, object], int | None],
+        *,
+        eq: Callable[[object, object], bool] | None = None,
+    ) -> PartialOrdReport:
+        report = probe_partial_ord_laws(values, compare, eq=eq)
+        if not report.consistent:
+            raise InvariantViolationError(report.detail)
+        return report
+
+    def assert_rollback_idempotency(
+        self,
+        run_failed_then_retry: Callable[[str], tuple[bool, int]],
+        *,
+        idempotency_key: str = "wtpass-rollback-probe-key",
+    ) -> RollbackIdempotencyReport:
+        report = probe_rollback_idempotency(
+            run_failed_then_retry,
+            idempotency_key=idempotency_key,
+        )
+        if not report.preserved:
+            raise InvariantViolationError(report.detail)
         return report
 
 

@@ -204,6 +204,79 @@ pub mod core {
             0
         }
     }
+
+    /// Returns `true` when multiplying `dims` in `u32` wraps past `u32::MAX` (for example
+    /// `[641, 6_700_417]` wraps `2^32 + 1` to `1` in release builds, bypassing validation).
+    pub fn dim_product_overflows_u32(dims: &[u32]) -> bool {
+        let mut exact: u128 = 1;
+        for &d in dims {
+            if d == 0 {
+                return false;
+            }
+            exact = exact.saturating_mul(u128::from(d));
+            if exact > u128::from(u32::MAX) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Verify Rust `PartialOrd` + `PartialEq` laws across `values`: reflexivity, antisymmetry,
+    /// equality agreement (`(a.partial_cmp(b) == Some(Equal)) == (a == b)`), and transitivity.
+    pub fn check_partial_ord_laws<T: PartialEq + PartialOrd>(values: &[T]) -> Result<(), String> {
+        let n = values.len();
+        for i in 0..n {
+            let vi = &values[i];
+            if PartialEq::eq(vi, vi) && vi.partial_cmp(vi) != Some(Ordering::Equal) {
+                return Err(format!("reflexivity broken at index {i}"));
+            }
+            for j in (i + 1)..n {
+                let ab = values[i].partial_cmp(&values[j]);
+                let rev_cmp = values[j].partial_cmp(&values[i]);
+                let expected_rev = ab.map(Ordering::reverse);
+                if rev_cmp != expected_rev {
+                    return Err(format!(
+                        "antisymmetry broken for indices ({i}, {j}): {ab:?} vs {rev_cmp:?}"
+                    ));
+                }
+                let is_eq = values[i] == values[j];
+                if (ab == Some(Ordering::Equal)) != is_eq {
+                    return Err(format!(
+                        "PartialOrd/PartialEq mismatch for indices ({i}, {j}): cmp={ab:?}, eq={is_eq}"
+                    ));
+                }
+            }
+        }
+        for i in 0..n {
+            for j in 0..n {
+                let ab = values[i].partial_cmp(&values[j]);
+                if !matches!(ab, Some(Ordering::Less | Ordering::Equal)) {
+                    continue;
+                }
+                for k in 0..n {
+                    let bc = values[j].partial_cmp(&values[k]);
+                    let ac = values[i].partial_cmp(&values[k]);
+                    if ab == Some(Ordering::Less)
+                        && matches!(bc, Some(Ordering::Less | Ordering::Equal))
+                        && ac != Some(Ordering::Less)
+                    {
+                        return Err(format!(
+                            "transitivity broken for indices ({i}, {j}, {k}): {ab:?}, {bc:?}, {ac:?}"
+                        ));
+                    }
+                    if ab == Some(Ordering::Equal)
+                        && bc == Some(Ordering::Less)
+                        && ac != Some(Ordering::Less)
+                    {
+                        return Err(format!(
+                            "transitivity broken for indices ({i}, {j}, {k}): {ab:?}, {bc:?}, {ac:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Thin WebAssembly C-ABI symbol exports forwarding directly into the `#[forbid(unsafe_code)]` core module.
@@ -301,5 +374,38 @@ mod tests {
         assert_eq!(probe_offset_effective_bits(f64::INFINITY, 1.0e-5), 0.0);
         assert_eq!(probe_window_variance_rel_err(-1.0e20, 1.0), 100.0);
         assert_eq!(probe_window_variance_rel_err(f64::NAN, 0.05), 100.0);
+    }
+
+    #[test]
+    fn dim_product_overflow_and_partial_ord_laws_catch_silent_violations() {
+        assert!(crate::core::dim_product_overflows_u32(&[641, 6_700_417]));
+        assert!(!crate::core::dim_product_overflows_u32(&[33, 33, 33, 3]));
+        assert!(!crate::core::dim_product_overflows_u32(&[
+            641, 0, 6_700_417
+        ]));
+
+        #[derive(PartialEq)]
+        struct BuggyOrd {
+            count: u32,
+            sha: &'static str,
+        }
+        impl PartialOrd for BuggyOrd {
+            fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+                Some(self.count.cmp(&other.count))
+            }
+        }
+
+        let buggy = [
+            BuggyOrd {
+                count: 1,
+                sha: "aaa",
+            },
+            BuggyOrd {
+                count: 1,
+                sha: "bbb",
+            },
+        ];
+        assert!(crate::core::check_partial_ord_laws(&buggy).is_err());
+        assert!(crate::core::check_partial_ord_laws(&[1i32, 2, 3, 3]).is_ok());
     }
 }

@@ -107,6 +107,7 @@ python examples/quickstart.py
 when-tests-pass probe-float --background 288.15 --delta 1e-5
 when-tests-pass probe-order --steps 0.1,0.05,0.025 --errors 8e-5,1e-5,1.25e-6 --expected-order 4.0
 when-tests-pass probe-code --file path/to/solver_or_dir
+when-tests-pass probe-rust --file path/to/rust_file_or_dir
 when-tests-pass probe-sql --query "SELECT id FROM orders WHERE id NOT IN (SELECT id FROM blocked)"
 when-tests-pass audit-rls --file path/to/migration.sql
 
