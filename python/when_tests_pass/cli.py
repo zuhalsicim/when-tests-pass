@@ -15,6 +15,7 @@ from pathlib import Path
 from when_tests_pass.probers import (
     audit_numerical_code,
     audit_postgres_rls,
+    audit_rust_boundaries,
     probe_convergence_order,
     probe_float32_offset,
     probe_sql_equivalence,
@@ -77,6 +78,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_order.add_argument("--expected-order", type=float, default=4.0)
     p_order.add_argument("--tolerance", type=float, default=0.35)
     p_order.add_argument("--json", action="store_true")
+
+    p_rust = sub.add_parser(
+        "probe-rust",
+        help="Scan Rust source for NaN partial_cmp unwraps, u32 dim overflows, and UTF-8 slicing traps.",
+    )
+    p_rust.add_argument("--code", help="Inline Rust snippet to scan.")
+    p_rust.add_argument("--file", type=Path, help="Path to Rust source file or directory to scan.")
+    p_rust.add_argument("--json", action="store_true")
 
     p_score = sub.add_parser(
         "scorecard",
@@ -236,6 +245,75 @@ def run(argv: Sequence[str] | None = None) -> int:
             verdict = "ORDER VERIFIED" if order_rep.passed else "ORDER DROP DETECTED"
             sys.stdout.write(f"[{verdict}] {order_rep.detail}\n")
         return 0 if order_rep.passed else 1
+
+    if args.command == "probe-rust":
+        if args.file is not None and args.file.is_dir():
+            rust_dir_findings: list[dict[str, object]] = []
+            for rs_path in sorted(args.file.rglob("*.rs")):
+                if any(
+                    part in {".git", "target", "tests", "benches", "examples"}
+                    for part in rs_path.parts
+                ):
+                    continue
+                rep_rs = audit_rust_boundaries(rs_path.read_text(encoding="utf-8", errors="replace"))
+                if not rep_rs.safe:
+                    rust_dir_findings.append(
+                        {
+                            "file": str(rs_path),
+                            "findings": [asdict(f) for f in rep_rs.findings],
+                        }
+                    )
+            if args.json:
+                sys.stdout.write(
+                    json.dumps(
+                        {"safe": len(rust_dir_findings) == 0, "files": rust_dir_findings},
+                        indent=2,
+                    )
+                    + "\n"
+                )
+            else:
+                for item in rust_dir_findings:
+                    f_list = item["findings"]
+                    if isinstance(f_list, list):
+                        for f_dict in f_list:
+                            if isinstance(f_dict, dict):
+                                sys.stdout.write(
+                                    f"{item['file']}: [{str(f_dict.get('severity', '')).upper()}] "
+                                    f"{f_dict.get('code')}: {f_dict.get('detail')}\n"
+                                )
+                if not rust_dir_findings:
+                    sys.stdout.write("Rust boundary scan clean.\n")
+            return 0 if not rust_dir_findings else 1
+
+        rs_source = ""
+        if args.file is not None:
+            rs_source = args.file.read_text(encoding="utf-8")
+        elif args.code is not None:
+            rs_source = str(args.code)
+        else:
+            sys.stderr.write("Pass either --code or --file to probe-rust.\n")
+            return 2
+        rust_rep = audit_rust_boundaries(rs_source)
+        if args.json:
+            sys.stdout.write(
+                json.dumps(
+                    {
+                        "safe": rust_rep.safe,
+                        "findings": [asdict(f) for f in rust_rep.findings],
+                        "recommended_fix": rust_rep.recommended_fix,
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
+        else:
+            for rust_finding in rust_rep.findings:
+                sys.stdout.write(
+                    f"[{rust_finding.severity.upper()}] {rust_finding.code}: {rust_finding.detail}\n"
+                )
+            if rust_rep.safe:
+                sys.stdout.write("Rust boundary scan clean.\n")
+        return 0 if rust_rep.safe else 1
 
     entries = soundness_scorecard()
     if args.json:

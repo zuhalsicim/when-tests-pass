@@ -83,3 +83,26 @@ class ScorecardEntry:
     green_symptom: str
     broken_invariant: str
     proof_ref: str
+
+
+@dataclass(frozen=True)
+class RustAuditReport:
+    safe: bool
+    findings: list[CodeFinding]
+    recommended_fix: str
+
+
+@dataclass(frozen=True)
+class PartialOrdReport:
+    consistent: bool
+    checked_pairs: int
+    violations: list[str]
+    detail: str
+
+
+@dataclass(frozen=True)
+class RollbackIdempotencyReport:
+    preserved: bool
+    applied_after_retry: bool
+    apply_count: int
+    detail: str
