@@ -232,11 +232,11 @@ pub mod core {
             }
             for j in (i + 1)..n {
                 let ab = values[i].partial_cmp(&values[j]);
-                let ba = values[j].partial_cmp(&values[i]);
-                let expected_ba = ab.map(Ordering::reverse);
-                if ba != expected_ba {
+                let rev_cmp = values[j].partial_cmp(&values[i]);
+                let expected_rev = ab.map(Ordering::reverse);
+                if rev_cmp != expected_rev {
                     return Err(format!(
-                        "antisymmetry broken for indices ({i}, {j}): {ab:?} vs {ba:?}"
+                        "antisymmetry broken for indices ({i}, {j}): {ab:?} vs {rev_cmp:?}"
                     ));
                 }
                 let is_eq = values[i] == values[j];
